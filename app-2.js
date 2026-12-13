@@ -299,6 +299,7 @@
      （ハッシュなし）から起動しても、localStorage側の設定が残る
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
+var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false };
 
 function $(id){ return document.getElementById(id); }
@@ -359,7 +360,7 @@ function readConfig(){
   });
   var stored = readStoredConfig();
   var cfg = {
-    cid: hashCfg.cid || (stored ? stored.cid : ""),
+    cid: hashCfg.cid || (stored && stored.cid ? stored.cid : DEFAULT_CID),
     folder: hashCfg.folder || (stored ? stored.folder : DEFAULT_FOLDER)
   };
   /* ハッシュで開いた設定は端末にも残し、次回のアイコン起動へ引き継ぐ */
@@ -1015,7 +1016,7 @@ function renderSettings(){
     '<p style="margin:0;line-height:1.8;font-size:14px">設定は、<b>iPhoneではSafari</b>、<b>AndroidではChrome</b>でこのページを開いて行ってください。他のアプリの中のブラウザで開くと、ホーム画面への追加やログインがうまくいかないことがあります。設定が終わるまでは、同じブラウザのタブで進めてください。</p>' +
   '</div></section>' +
 
-  '<section><div class="sec-head"><h2>2. クライアントIDを作って貼る（最初の1回だけ）</h2></div>' +
+  '<section><div class="sec-head"><h2>2. クライアントID（初期値が入っています）</h2></div>' +
   '<div class="card"><ol class="steps">' +
     '<li>パソコンかスマホのブラウザで <b>Google Cloud Console</b>（console.cloud.google.com）を開き、Googleアカウントでログインします。</li>' +
     '<li>新しいプロジェクトを作ります（名前は「ライドログ」など何でもOK）。</li>' +
@@ -1029,12 +1030,12 @@ function renderSettings(){
   '<div class="card" style="margin-top:12px">' +
     '<div class="field"><label for="cidInput">GoogleクライアントID</label>' +
       '<input id="cidInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com" value="' + esc(cfg.cid) + '">' +
-      '<div class="hint">上の手順で作った「OAuthクライアントID」を貼ってください。</div></div>' +
+      '<div class="hint">初期値として設定済みです。通常はこのまま「保存して読み込む」を押してください。別のクライアントIDを使う場合だけ書き換えてください。</div></div>' +
     '<div class="field"><label for="folderInput">読み込むフォルダ</label>' +
       '<input id="folderInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(cfg.folder) + '">' +
       '<div class="hint">DriveのフォルダURLをそのまま貼っても大丈夫です。初期値は「ライドログ」フォルダです。</div></div>' +
     '<button type="button" class="btn btn-main btn-block" id="saveCfg">保存して読み込む</button>' +
-    '<div class="notice" style="margin-top:16px">設定はこの端末に保存されます。iPhoneでは、ホーム画面のアイコンから開いたときに設定が引き継がれないことがあります。その場合は、アイコン側の設定画面でもう1回同じクライアントIDを貼ってください。別のスマホで使うときも、そのスマホで1回入れてください。</div>' +
+    '<div class="notice" style="margin-top:16px">クライアントIDは初期値として入っているので、端末が変わっても貼り直しは不要です。Googleログインだけ、各端末で1回ずつ行ってください。</div>' +
   '</div></section>' +
 
   '<section><div class="sec-head"><h2>3. 「未確認アプリ」の警告が出たら</h2></div>' +
@@ -1054,7 +1055,7 @@ function renderSettings(){
   '</div></section>' +
 
   '<section><div class="sec-head"><h2>6. iPhoneのアイコンからログインできないとき</h2></div>' +
-  '<div class="card"><p style="margin:0;line-height:1.8;font-size:14px">iPhoneでホーム画面のアイコンから起動したとき、設定のクライアントID欄が空だったり、Googleログインが進まない・戻ってしまう場合は、まずアイコン側の設定画面で同じクライアントIDを貼り直して「保存して読み込む」を押してください。それでも進まないときは、<b>Safariのタブでこのページを開いて</b>読み込んでください。Safari側でログインできれば、そのまま通常どおり使えます。</p></div></section>' +
+  '<div class="card"><p style="margin:0;line-height:1.8;font-size:14px">iPhoneでホーム画面のアイコンから起動したとき、Googleログインが進まない・戻ってしまう場合は、<b>Safariのタブでこのページを開いて</b>「読み込む」を押してください。Safari側でログインできれば、そのまま通常どおり使えます。</p></div></section>' +
 
   '<section><div class="sec-head"><h2>ファイルから直接読む</h2></div>' +
   '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">Driveを使わなくても、FITファイルを直接選んで表示できます（複数選択OK）。</p>' +
