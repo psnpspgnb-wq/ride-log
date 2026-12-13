@@ -69,6 +69,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="app-1.js?v=9"></script>
     <script src="app-2.js?v=9"></script>
-    <script src="app-3.js?v=9"></script>
+    <script src="app-4.js?v=12"></script>
+    <script src="app-3.js?v=12"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").then((r)=>{r.update().catch(()=>{});}).catch(()=>{});});let swReloaded=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(swReloaded)return;swReloaded=true;try{if(sessionStorage.getItem("rl-sw-reloaded"))return;sessionStorage.setItem("rl-sw-reloaded","1");}catch(e){}location.reload();});}</script></body>
 </html>
