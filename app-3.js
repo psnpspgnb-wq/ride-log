@@ -348,7 +348,9 @@
         slog("機器: " + (device.productName || "?") + " / " + (device.manufacturerName || "?") + " VID=" + device.vendorId.toString(16) + " PID=" + device.productId.toString(16) + " class=" + device.deviceClass);
         ensureTokenThenSync(device);
       }).catch(function(err){
-        if(err && err.name !== "NotFoundError") setUsbStatus("機器を選べませんでした", "err");
+        slog("機器選択: " + (err ? err.name + " " + err.message : "?"));
+        if(err && err.name === "NotFoundError") setUsbStatus("機器が見つかりませんでした。ケーブルの抜き差しと、ファイルアプリを閉じたか確認してください", "err");
+        else if(err) setUsbStatus("機器を選べませんでした", "err");
       });
     });
     /* 許可済みの機器がつながったら自動で同期 */
@@ -356,7 +358,9 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
+    slog("USB同期の版: v7");
     navigator.usb.getDevices().then(function(devices){
+      slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
       setUsbStatus("CA600をつなぐと自動で同期します");
       /* ログインから戻った直後など、既につながっている場合はそのまま同期する */
