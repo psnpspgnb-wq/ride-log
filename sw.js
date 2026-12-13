@@ -1,5 +1,5 @@
-const CACHE = "ride-log-v11";
-const ASSETS = ["./", "index.html", "style.css?v=9", "app-1.js?v=9", "app-2.js?v=9", "app-3.js?v=9", "manifest.webmanifest", "icon.svg"];
+const CACHE = "ride-log-v12";
+const ASSETS = ["./", "index.html", "style.css?v=9", "app-1.js?v=9", "app-2.js?v=9", "app-3.js?v=12", "app-4.js?v=12", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
