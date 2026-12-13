@@ -1,0 +1,26 @@
+{
+  "background_color": "#0a3c42",
+  "description": "サイクルコンピューターのライド記録を、Google Driveから自動で読み込んで見やすく表示します。",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "lang": "ja",
+  "name": "ライドログ",
+  "orientation": "portrait",
+  "scope": "../",
+  "short_name": "ライドログ",
+  "start_url": "../",
+  "theme_color": "#0d6e69"
+}
