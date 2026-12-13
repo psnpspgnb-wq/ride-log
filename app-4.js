@@ -75,7 +75,7 @@
     var prevAlt = null, prevDist = null;
     var ascent = 0, descent = 0;
     var maxSpeed = 0, maxHr = 0, maxCad = 0, maxPow = 0;
-    var sumSpeed = 0, sumHr = 0, nHr = 0, sumCad = 0, nCad = 0, sumPow = 0, nPow = 0;
+    var sumSpeed = 0, sumHr = 0, nHr = 0, sumCad = 0, nCad = 0, sumCadPed = 0, nCadPed = 0, sumPow = 0, nPow = 0;
     var startLat = null, startLon = null, endLat = null, endLon = null;
     rows.forEach(function(r){
       var ts = Math.floor(r[1] / 1000) - FIT_EPOCH;
@@ -105,7 +105,7 @@
       if(r[4] != null){ prevDist = r[4]; }
       if(r[7] != null){ sumSpeed += r[7] / 100; if(r[7] / 100 > maxSpeed) maxSpeed = r[7] / 100; }
       if(hr !== 0xFF){ sumHr += hr; nHr++; if(hr > maxHr) maxHr = hr; }
-      if(cad !== 0xFF){ sumCad += cad; nCad++; if(cad > maxCad) maxCad = cad; }
+      if(cad !== 0xFF){ sumCad += cad; nCad++; if(cad > maxCad) maxCad = cad; if(cad > 0){ sumCadPed += cad; nCadPed++; } }
       if(pow !== 0xFFFF){ sumPow += pow; nPow++; if(pow > maxPow) maxPow = pow; }
       if(lat !== 0x7FFFFFFF){
         if(startLat == null){ startLat = lat; startLon = lon; }
@@ -129,7 +129,7 @@
     var w = new ByteWriter();
     /* file_id (0) */
     w.def(0, 0, [[0,1,2],[1,2,4],[2,2,4],[3,4,6],[4,4,6],[8,18,7]]);
-    w.hdr(0); w.u8(4); w.u16(255); w.u16(0); w.u32(0); w.u32(startTs); w.str("PIONEER SGX-CA600");
+    w.hdr(0); w.u8(4); w.u16(255); w.u16(0); w.u32(20261214); w.u32(startTs); w.str("PIONEER SGX-CA600");
     /* event (21): start */
     w.def(1, 21, [[253,4,6],[0,1,2],[1,1,2]]);
     w.hdr(1); w.u32(startTs); w.u8(0); w.u8(0);
@@ -172,7 +172,7 @@
     w.u32(Math.round(totalDist * 100));
     w.u16(Math.round(avgSpeed * 1000)); w.u16(Math.round(maxSpeed * 1000));
     w.u8(nHr ? Math.round(sumHr / nHr) : 0xFF); w.u8(maxHr || 0xFF);
-    w.u8(nCad ? Math.round(sumCad / nCad) : 0xFF); w.u8(maxCad || 0xFF);
+    w.u8(nCadPed ? Math.floor(sumCadPed / nCadPed) : 0xFF); w.u8(maxCad || 0xFF);
     w.u16(nPow ? Math.round(sumPow / nPow) : 0xFFFF); w.u16(maxPow || 0xFFFF);
     w.u16(Math.round(ascent)); w.u16(Math.round(descent));
     w.i32(startLat == null ? 0x7FFFFFFF : startLat); w.i32(startLon == null ? 0x7FFFFFFF : startLon);
@@ -185,7 +185,7 @@
     w.u32(Math.round(totalDist * 100));
     w.u16(Math.round(avgSpeed * 1000)); w.u16(Math.round(maxSpeed * 1000));
     w.u8(nHr ? Math.round(sumHr / nHr) : 0xFF); w.u8(maxHr || 0xFF);
-    w.u8(nCad ? Math.round(sumCad / nCad) : 0xFF); w.u8(maxCad || 0xFF);
+    w.u8(nCadPed ? Math.floor(sumCadPed / nCadPed) : 0xFF); w.u8(maxCad || 0xFF);
     w.u16(nPow ? Math.round(sumPow / nPow) : 0xFFFF); w.u16(maxPow || 0xFFFF);
     w.u16(Math.round(ascent)); w.u16(Math.round(descent));
     w.u8(2); w.u8(0); /* sport cycling, sub_sport generic */
