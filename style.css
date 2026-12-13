@@ -173,3 +173,6 @@ nav.tabs button.on{color:var(--teal)}
   box-shadow:var(--shadow);z-index:60;opacity:0;pointer-events:none;transition:opacity .25s;max-width:92vw;text-align:center}
 .toast.show{opacity:1}
 .leaflet-container{font-family:inherit}
+
+.usb-status.ok{color:#2ecc71}
+.usb-status.err{color:#e74c3c}
