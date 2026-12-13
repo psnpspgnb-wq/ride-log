@@ -1005,7 +1005,7 @@ function renderSettings(){
     '<li>パソコンかスマホのブラウザで <b>Google Cloud Console</b>（console.cloud.google.com）を開き、Googleアカウントでログインします。</li>' +
     '<li>新しいプロジェクトを作ります（名前は「ライドログ」など何でもOK）。</li>' +
     '<li>「APIとサービス」→「ライブラリ」で <b>Google Drive API</b> を検索して<b>有効化</b>します。</li>' +
-    '<li>「APIとサービス」→「OAuth同意画面」で、User Typeは「外部」、アプリ名と自分のメールアドレスを入れて保存します。テストユーザーに自分のGoogleアカウントを追加してください。</li>' +
+    '<li>「APIとサービス」→「OAuth同意画面」で、User Typeは「外部」、アプリ名と自分のメールアドレスを入れて保存します。テストユーザーに自分のGoogleアカウントを追加してください。あわせて「データアクセス（スコープ）」で <b>drive.readonly</b>（Google Driveの読み取り専用）を追加してください。</li>' +
     '<li>「認証情報」→「認証情報を作成」→「OAuthクライアントID」→ 種類は「ウェブアプリケーション」。</li>' +
     '<li>「承認済みのJavaScript生成元」に、下のアドレスを追加します。<br><code>' + esc(origin) + '</code></li>' +
     '<li>作成すると表示される<b>クライアントID</b>をコピーして、下の欄に貼ってください。</li>' +
@@ -1018,7 +1018,7 @@ function renderSettings(){
       '<input id="folderInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(cfg.folder) + '">' +
       '<div class="hint">DriveのフォルダURLをそのまま貼っても大丈夫です。初期値は「ライドログ」フォルダです。</div></div>' +
     '<button type="button" class="btn btn-main btn-block" id="saveCfg">保存して読み込む</button>' +
-    '<div class="notice" style="margin-top:16px">設定はこの端末に保存されるので、ホーム画面のアイコンから起動しても引き継がれます。別のスマホで使うときは、そのスマホでも同じクライアントIDを1回入れてください。</div>' +
+    '<div class="notice" style="margin-top:16px">設定はこの端末に保存されます。iPhoneでは、ホーム画面のアイコンから開いたときに設定が引き継がれないことがあります。その場合は、アイコン側の設定画面でもう1回同じクライアントIDを貼ってください。別のスマホで使うときも、そのスマホで1回入れてください。</div>' +
   '</div></section>' +
 
   '<section><div class="sec-head"><h2>3. 「未確認アプリ」の警告が出たら</h2></div>' +
@@ -1038,7 +1038,7 @@ function renderSettings(){
   '</div></section>' +
 
   '<section><div class="sec-head"><h2>6. iPhoneのアイコンからログインできないとき</h2></div>' +
-  '<div class="card"><p style="margin:0;line-height:1.8;font-size:14px">iPhoneでホーム画面のアイコンから起動したとき、Googleログインが進まない・戻ってしまう場合は、<b>Safariのタブでこのページを開いて</b>読み込んでください。Safari側でログインできれば、そのまま通常どおり使えます。</p></div></section>' +
+  '<div class="card"><p style="margin:0;line-height:1.8;font-size:14px">iPhoneでホーム画面のアイコンから起動したとき、設定のクライアントID欄が空だったり、Googleログインが進まない・戻ってしまう場合は、まずアイコン側の設定画面で同じクライアントIDを貼り直して「保存して読み込む」を押してください。それでも進まないときは、<b>Safariのタブでこのページを開いて</b>読み込んでください。Safari側でログインできれば、そのまま通常どおり使えます。</p></div></section>' +
 
   '<section><div class="sec-head"><h2>ファイルから直接読む</h2></div>' +
   '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">Driveを使わなくても、FITファイルを直接選んで表示できます（複数選択OK）。</p>' +
