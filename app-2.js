@@ -453,7 +453,7 @@ function requestToken(cid, silent, done){
     "?client_id=" + encodeURIComponent(cid) +
     "&redirect_uri=" + encodeURIComponent(redirectUri()) +
     "&response_type=token" +
-    "&scope=" + encodeURIComponent("https://www.googleapis.com/auth/drive.readonly") +
+    "&scope=" + encodeURIComponent("https://www.googleapis.com/auth/drive") +
     "&prompt=consent";
   location.href = url;
 }
@@ -1020,7 +1020,7 @@ function renderSettings(){
     '<li>パソコンかスマホのブラウザで <b>Google Cloud Console</b>（console.cloud.google.com）を開き、Googleアカウントでログインします。</li>' +
     '<li>新しいプロジェクトを作ります（名前は「ライドログ」など何でもOK）。</li>' +
     '<li>「APIとサービス」→「ライブラリ」で <b>Google Drive API</b> を検索して<b>有効化</b>します。</li>' +
-    '<li>「APIとサービス」→「OAuth同意画面」で、User Typeは「外部」、アプリ名と自分のメールアドレスを入れて保存します。テストユーザーに自分のGoogleアカウントを追加してください。あわせて「データアクセス（スコープ）」で <b>drive.readonly</b>（Google Driveの読み取り専用）を追加してください。</li>' +
+    '<li>「APIとサービス」→「OAuth同意画面」で、User Typeは「外部」、アプリ名と自分のメールアドレスを入れて保存します。テストユーザーに自分のGoogleアカウントを追加してください。あわせて「データアクセス（スコープ）」で <b>drive</b>（Google Driveの読み書き。CA600からのアップロードに使います）を追加してください。</li>' +
     '<li>「認証情報」→「認証情報を作成」→「OAuthクライアントID」→ 種類は「ウェブアプリケーション」。</li>' +
     '<li>「承認済みのJavaScript生成元」に、下のアドレスを追加します。<br><code>' + esc(origin) + '</code></li>' +
     '<li>「承認済みのリダイレクトURI」に、下のアドレスを追加します。<br><code>' + esc(origin + location.pathname) + '</code></li>' +
