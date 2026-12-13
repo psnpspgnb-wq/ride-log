@@ -20,60 +20,107 @@
   var MTP = {
     device: null, epIn: 0, epOut: 0, txn: 0, session: 1, buf: new Uint8Array(0),
     concat: function(a, b){ var c = new Uint8Array(a.length + b.length); c.set(a, 0); c.set(b, a.length); return c; },
+    /* GetDeviceInfo(0x1001)とOpenSession(0x1002)は仕様上トランザクションID 0を使う。
+       セッション開始後の操作は1から振る。 */
     send: function(code, params){
-      var self = this;
       var len = 12 + params.length * 4;
       var pkt = new DataView(new ArrayBuffer(len));
+      var txnId = (code === 0x1001 || code === 0x1002) ? 0 : ++this.txn;
       pkt.setUint32(0, len, true);
       pkt.setUint16(4, 1, true); /* Command */
       pkt.setUint16(6, code, true);
-      pkt.setUint32(8, ++this.txn, true);
+      pkt.setUint32(8, txnId, true);
       params.forEach(function(p, i){ pkt.setUint32(12 + i * 4, p >>> 0, true); });
+      this.curTxn = txnId;
       return this.device.transferOut(this.epOut, pkt.buffer).then(function(r){
         if(r.status !== "ok") throw new Error("USB送信エラー");
       });
     },
-    readMore: function(){
-      var self = this;
+    readChunk: function(){
       return this.device.transferIn(this.epIn, 262144).then(function(r){
         if(r.status !== "ok") throw new Error("USB受信エラー");
-        var chunk = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
-        self.buf = self.concat(self.buf, chunk);
+        return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
       });
     },
-    readContainer: function(){
-      var self = this;
-      function step(){
-        if(self.buf.length >= 12){
-          var dv = new DataView(self.buf.buffer, self.buf.byteOffset, self.buf.byteLength);
-          var total = dv.getUint32(0, true);
-          if(total >= 12 && self.buf.length >= total){
-            var container = self.buf.slice(0, total);
-            self.buf = self.buf.slice(total);
-            return Promise.resolve(container);
-          }
-        }
-        return self.readMore().then(step);
-      }
-      return step();
-    },
+    /* コンテナを1つ読む。データ長が0xFFFFFFFF（ストリーミング）の場合は、
+       応答コンテナが現れるまでをデータとして集める。 */
     transact: function(code, params){
       var self = this;
       return this.send(code, params).then(function(){
-        var data = null;
-        function next(){
-          return self.readContainer().then(function(c){
-            var dv = new DataView(c.buffer, c.byteOffset, c.byteLength);
-            var type = dv.getUint16(4, true);
-            var rcode = dv.getUint16(6, true);
-            if(type === 2){ data = c.slice(12); return next(); } /* Data */
-            if(type === 4){ return next(); } /* Event: skip */
-            /* Response */
-            if(rcode !== 0x2001) throw new Error("CA600エラー（コード 0x" + rcode.toString(16) + "）");
-            return data;
+        var dataParts = [], streaming = false;
+        function finish(rcode, rparams){
+          if(rcode !== 0x2001){
+            var msg = rcode === 0x201E
+              ? "CA600が他のアプリで開かれています。ファイルアプリを閉じて、CA600を抜き差ししてからもう一度試してください"
+              : "CA600エラー（コード 0x" + rcode.toString(16) + "）";
+            var e = new Error(msg);
+            e.rcode = rcode; e.rparams = rparams;
+            throw e;
+          }
+          if(!dataParts.length) return null;
+          var total = 0;
+          dataParts.forEach(function(p){ total += p.length; });
+          var out = new Uint8Array(total), off = 0;
+          dataParts.forEach(function(p){ out.set(p, off); off += p.length; });
+          return out;
+        }
+        function handleContainer(c){
+          var dv = new DataView(c.buffer, c.byteOffset, c.byteLength);
+          var type = dv.getUint16(4, true);
+          var rcode = dv.getUint16(6, true);
+          if(type === 2){ dataParts.push(c.slice(12)); return null; } /* Data */
+          if(type === 4){ return null; } /* Event: skip */
+          var rparams = [];
+          for(var i = 12; i + 4 <= c.length; i += 4) rparams.push(dv.getUint32(i, true));
+          return finish(rcode, rparams);
+        }
+        function step(){
+          /* バッファ内の完成コンテナを処理する */
+          while(self.buf.length >= 12){
+            var dv = new DataView(self.buf.buffer, self.buf.byteOffset, self.buf.byteLength);
+            var total = dv.getUint32(0, true);
+            if(total === 0xFFFFFFFF){ streaming = true; break; }
+            if(total < 12) throw new Error("CA600の応答が壊れています");
+            if(self.buf.length < total) break;
+            var c = self.buf.slice(0, total);
+            self.buf = self.buf.slice(total);
+            var done = handleContainer(c);
+            if(done !== null || c[4] === 3) return Promise.resolve(done);
+          }
+          if(streaming && self.buf.length > 12){
+            /* データと応答が同じ転送に続いていた場合の保険 */
+            var bdv = new DataView(self.buf.buffer, self.buf.byteOffset, self.buf.byteLength);
+            for(var i = 12; i + 12 <= self.buf.length; i++){
+              if(bdv.getUint16(i + 4, true) === 3 && bdv.getUint32(i, true) === self.buf.length - i &&
+                 bdv.getUint32(i + 8, true) === self.curTxn){
+                dataParts.push(self.buf.slice(12, i));
+                var resp = self.buf.slice(i);
+                self.buf = new Uint8Array(0);
+                return Promise.resolve(handleContainer(resp));
+              }
+            }
+          }
+          return self.readChunk().then(function(chunk){
+            if(streaming){
+              /* ストリーミング中: この転送が応答コンテナで始まればデータ終了 */
+              if(chunk.length >= 12){
+                var cdv = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+                var clen = cdv.getUint32(0, true);
+                if(cdv.getUint16(4, true) === 3 && clen >= 12 && clen <= chunk.length &&
+                   cdv.getUint32(8, true) === self.curTxn){
+                  dataParts.push(self.buf.slice(12));
+                  self.buf = chunk.slice(clen);
+                  return handleContainer(chunk.slice(0, clen));
+                }
+              }
+              self.buf = self.concat(self.buf, chunk);
+              return step();
+            }
+            self.buf = self.concat(self.buf, chunk);
+            return step();
           });
         }
-        return next();
+        return step();
       });
     },
     open: function(device){
@@ -89,15 +136,30 @@
           });
         });
         if(!iface) throw new Error("CA600の通信口が見つかりません");
+        /* MTPの口にはバルクIN/OUTと割り込みINがある。バルクだけを選ぶ
+           （割り込み口を選ぶとデータが読めない） */
         iface.alt.endpoints.forEach(function(e){
+          if(e.type !== "bulk") return;
           if(e.direction === "in") self.epIn = e.endpointNumber;
           if(e.direction === "out") self.epOut = e.endpointNumber;
         });
-        return device.claimInterface(iface.num);
+        if(!self.epIn || !self.epOut) throw new Error("CA600の通信口が見つかりません");
+        return device.claimInterface(iface.num).catch(function(){
+          throw new Error("CA600を開けませんでした。ファイルアプリを閉じて、CA600を抜き差ししてからもう一度試してください");
+        });
       }).then(function(){
         return self.transact(0x1001, []); /* GetDeviceInfo */
       }).then(function(){
         return self.transact(0x1002, [self.session]); /* OpenSession */
+      }).catch(function(err){
+        /* 前のセッションが残っていたら閉じて開き直す */
+        if(err && err.rcode === 0x201E){
+          return self.transact(0x1003, []).catch(function(){}).then(function(){
+            self.txn = 0;
+            return self.transact(0x1002, [self.session]);
+          });
+        }
+        throw err;
       });
     },
     close: function(){
@@ -171,10 +233,20 @@
   }
 
   /* ---------- Driveアップロード ---------- */
+  function authError(status){
+    /* 古い許可（読み取り専用など）のトークンが残っていると403になる。
+       破棄して、再ログインへ案内する */
+    try{ localStorage.removeItem(TOKEN_KEY); }catch(e){}
+    state.token = "";
+    var e = new Error("Googleの許可が古いため、再ログインが必要です（" + status + "）。ログイン画面へ進みます");
+    e.auth = true;
+    return e;
+  }
   function driveListNames(folderId){
     var q = encodeURIComponent("'" + folderId + "' in parents and trashed = false");
     var url = "https://www.googleapis.com/drive/v3/files?q=" + q + "&fields=files(name)&pageSize=1000";
     return fetch(url, { headers: { Authorization: "Bearer " + state.token } }).then(function(r){
+      if(r.status === 401 || r.status === 403) throw authError(r.status);
       if(!r.ok) throw new Error("Drive一覧の取得でエラー（" + r.status + "）");
       return r.json();
     }).then(function(d){
@@ -195,6 +267,7 @@
       headers: { Authorization: "Bearer " + state.token, "Content-Type": "multipart/related; boundary=" + boundary },
       body: body
     }).then(function(r){
+      if(r.status === 401 || r.status === 403) throw authError(r.status);
       if(!r.ok) throw new Error("アップロードでエラー（" + r.status + "）");
       return r.json();
     });
@@ -241,6 +314,10 @@
     }).catch(function(err){
       slog("エラー: " + (err && err.message ? err.message : err));
       setUsbStatus("同期できませんでした：" + (err && err.message ? err.message : "不明なエラー"), "err");
+      if(err && err.auth){
+        /* 再ログインへ。戻ってきたら、つながっているCA600で自動で再開する */
+        setTimeout(function(){ requestToken(cfg.cid, false, function(){}); }, 1200);
+      }
     }).then(function(){
       return MTP.close().catch(function(){});
     }).then(function(){ syncing = false; });
@@ -274,7 +351,10 @@
       ensureTokenThenSync(ev.device);
     });
     navigator.usb.getDevices().then(function(devices){
-      if(devices.length) setUsbStatus("CA600をつなぐと自動で同期します");
+      if(!devices.length) return;
+      setUsbStatus("CA600をつなぐと自動で同期します");
+      /* ログインから戻った直後など、既につながっている場合はそのまま同期する */
+      if(storedToken()) ensureTokenThenSync(devices[0]);
     }).catch(function(){});
   }
 
