@@ -310,15 +310,46 @@
   }
   function driveListNames(folderId){
     var q = encodeURIComponent("'" + folderId + "' in parents and trashed = false");
-    var url = "https://www.googleapis.com/drive/v3/files?q=" + q + "&fields=files(name)&pageSize=1000";
-    return fetch(url, { headers: { Authorization: "Bearer " + state.token } }).then(function(r){
+    var files = {};
+    function page(pageToken){
+      var url = "https://www.googleapis.com/drive/v3/files?q=" + q + "&fields=files(id,name,size),nextPageToken&pageSize=1000" +
+        (pageToken ? "&pageToken=" + encodeURIComponent(pageToken) : "");
+      return fetch(url, { headers: { Authorization: "Bearer " + state.token } }).then(function(r){
+        if(r.status === 401 || r.status === 403) throw authError(r.status);
+        if(!r.ok) throw new Error("Drive一覧の取得でエラー（" + r.status + "）");
+        return r.json();
+      }).then(function(d){
+        (d.files || []).forEach(function(f){ files[f.name] = f; });
+        return d.nextPageToken ? page(d.nextPageToken) : files;
+      });
+    }
+    return page(null);
+  }
+  /* DriveにあるFITが、ペダリング詳細（開発者フィールド）入りの変換版かどうか。
+     先頭4KBだけ読んで判定する。CA600純正FITには詳細が入っていないため、
+     その場合は変換版で置き換える */
+  function driveHasPedalingDetail(fileId){
+    return fetch("https://www.googleapis.com/drive/v3/files/" + fileId + "?alt=media", {
+      headers: { Authorization: "Bearer " + state.token, Range: "bytes=0-4095" }
+    }).then(function(r){
       if(r.status === 401 || r.status === 403) throw authError(r.status);
-      if(!r.ok) throw new Error("Drive一覧の取得でエラー（" + r.status + "）");
+      if(!r.ok) throw new Error("Driveファイル確認でエラー（" + r.status + "）");
+      return r.arrayBuffer();
+    }).then(function(buf){
+      var u8 = new Uint8Array(buf), s = "";
+      for(var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+      return s.indexOf("left_efficiency") >= 0;
+    });
+  }
+  function driveUpdate(fileId, bytes){
+    return fetch("https://www.googleapis.com/upload/drive/v3/files/" + fileId + "?uploadType=media", {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + state.token, "Content-Type": "application/octet-stream" },
+      body: new Blob([bytes])
+    }).then(function(r){
+      if(r.status === 401 || r.status === 403) throw authError(r.status);
+      if(!r.ok) throw new Error("置き換えでエラー（" + r.status + "）");
       return r.json();
-    }).then(function(d){
-      var names = {};
-      (d.files || []).forEach(function(f){ names[f.name] = true; });
-      return names;
     });
   }
   function driveUpload(folderId, name, bytes){
@@ -359,30 +390,40 @@
       if(!fits.length && !dbs.length){ setUsbStatus("CA600にライドの記録が見つかりませんでした", "err"); return null; }
       return driveListNames(cfg.folder).then(function(existing){
         var todo = [];
-        var covered = {};
-        fits.forEach(function(f){ covered[f.name] = true; if(!existing[f.name]) todo.push({ name: f.name, handle: f.handle, db: false }); });
+        fits.forEach(function(f){ if(!existing[f.name]) todo.push({ name: f.name, handle: f.handle, db: false }); });
         dbs.forEach(function(f){
           var fitName = f.name.replace(/\.db$/i, ".fit");
-          if(!existing[fitName] && !covered[fitName]) todo.push({ name: fitName, handle: f.handle, db: true, src: f.name });
+          if(!existing[fitName]) todo.push({ name: fitName, handle: f.handle, db: true, src: f.name });
+          else todo.push({ name: fitName, handle: f.handle, db: true, src: f.name, updateId: existing[fitName].id });
         });
-        slog("未アップロード: " + todo.length + "件");
+        var nNew = todo.filter(function(f){ return !f.updateId; }).length;
+        slog("未アップロード: " + nNew + "件 / 詳細化チェック: " + (todo.length - nNew) + "件");
         if(!todo.length){ setUsbStatus("新しいライドはありませんでした", "ok"); return null; }
         var chain = Promise.resolve(), done = 0;
         todo.forEach(function(f){
           chain = chain.then(function(){
-            setUsbStatus((f.db ? "変換してアップロード中… " : "アップロード中… ") + (done + 1) + " / " + todo.length + "（" + f.name + "）");
-            return MTP.getObject(f.handle);
-          }).then(function(bytes){
-            slog((f.src || f.name) + " 取得 " + bytes.length + "バイト");
-            if(!f.db) return bytes;
-            return window.DbToFit.convertDb(bytes).then(function(fitBytes){
-              slog(f.name + " へ変換 " + fitBytes.length + "バイト");
-              return fitBytes;
+            if(!f.updateId) return false;
+            /* 既にあるFITが詳細入りの変換版なら何もしない。
+               CA600純正FIT（詳細なし）なら、変換版で置き換える */
+            return driveHasPedalingDetail(f.updateId).then(function(has){
+              if(has) slog(f.name + " は詳細入りのためスキップ");
+              return has;
             });
-          }).then(function(bytes){
-            return driveUpload(cfg.folder, f.name, bytes);
-          }).then(function(){
-            done++; slog(f.name + " アップロード完了");
+          }).then(function(skip){
+            if(skip) return null;
+            setUsbStatus((f.db ? "変換してアップロード中… " : "アップロード中… ") + (done + 1) + " / " + todo.length + "（" + f.name + "）");
+            return MTP.getObject(f.handle).then(function(bytes){
+              slog((f.src || f.name) + " 取得 " + bytes.length + "バイト");
+              if(!f.db) return bytes;
+              return window.DbToFit.convertDb(bytes).then(function(fitBytes){
+                slog(f.name + " へ変換 " + fitBytes.length + "バイト");
+                return fitBytes;
+              });
+            }).then(function(bytes){
+              return f.updateId ? driveUpdate(f.updateId, bytes) : driveUpload(cfg.folder, f.name, bytes);
+            }).then(function(){
+              done++; slog(f.name + (f.updateId ? " 詳細版に置き換え完了" : " アップロード完了"));
+            });
           }).catch(function(err){
             slog(f.name + " で失敗: " + (err && err.message ? err.message : err));
           });
@@ -433,7 +474,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v13（ペダリング詳細対応）");
+    slog("USB同期の版: v15（差分読み込み対応）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
