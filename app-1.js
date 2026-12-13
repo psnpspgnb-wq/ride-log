@@ -297,8 +297,9 @@
           dev: decodeDev(m)
         };
         if (typeof f[30] === 'number') {
-          var masked = f[30] & 0x7FFF;
-          rec.balR = (f[30] & 0x8000) ? masked : (100 - masked);
+          var bv = f[30] & 0xFF;
+          var masked = bv & 0x7F;
+          rec.balR = (bv & 0x80) ? masked : (100 - masked);
           rec.balL = 100 - rec.balR;
         }
         records.push(rec);
