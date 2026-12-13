@@ -60,8 +60,30 @@
       }
       return gain > 0 ? gain : 0;
     }
-    /* パワーを1秒間隔にリサンプル（直前値保持、10秒超の空白は0） */
+    /* パワーを「走った時間（タイマー）」基準の1秒系列にする。
+       CA600は休憩中（自動ポーズ）は記録自体が止まるため、壁時計で
+       0埋めするとNP・ゾーン・平均が薄まってしまう（12/12実測:
+       壁時計NP67.9 vs CA600のNP74.1）。
+       記録の並びをそのまま1秒ずつ数え、10秒以下の欠けだけ0で埋め、
+       10秒超の空白（休憩）は系列から除く。 */
     function resamplePower1Hz(recs, startT, durationSec) {
+      var out = [];
+      var prevT = null;
+      recs.forEach(function (r) {
+        if (!isNum(r.t) || !isNum(r.power)) return;
+        if (prevT !== null) {
+          var gapSec = Math.round((r.t - prevT) / 1000);
+          if (gapSec > 1 && gapSec <= 10) {
+            for (var g = 1; g < gapSec; g++) out.push(0);
+          }
+        }
+        out.push(r.power);
+        prevT = r.t;
+      });
+      return out;
+    }
+    /* 壁時計基準の1秒系列（10秒超の空白は0）。ベストパワー用 */
+    function resamplePowerWall(recs, startT, durationSec) {
       var out = new Array(Math.max(0, Math.floor(durationSec)) + 1).fill(0);
       var idx = 0, lastVal = 0, lastT = null;
       for (var s = 0; s < out.length; s++) {
@@ -175,17 +197,51 @@
       if (hasPower && startT !== null && elapsed && elapsed > 0 && elapsed < 60 * 60 * 30) {
         p1 = resamplePower1Hz(recs, startT, elapsed);
         np = normalizedPower(p1);
-        best = bestPowerCurve(p1);
+        /* ベストパワーだけは壁時計の窓で数える（CA600のMMPと一致:
+           20分 58.5 vs CA600 58.8。タイマー系列で数えると休憩を
+           またいで72.6まで膨らむ） */
+        best = bestPowerCurve(resamplePowerWall(recs, startT, elapsed));
       }
       if (!isNum(np) && isNum(session[34])) np = session[34];
-      var avgPower = hasPower ? timeWeightedMean(recs, 'power') : null;
+      /* 平均パワーは「エネルギー ÷ 走った時間」。壁時計で重み付けすると
+         休憩分だけ低く出るため使わない */
+      var avgPower = null;
+      if (p1 && p1.length && timerTime) {
+        avgPower = p1.reduce(function (s, w) { return s + w; }, 0) / timerTime;
+      }
       if (!isNum(avgPower) && isNum(session[20])) avgPower = session[20];
       var ascent = isNum(session[22]) ? session[22] : calcElevationGain(recs);
-      var balRecs = recs.filter(function (r) { return isNum(r.balR); });
-      var avgBalR = balRecs.length ? balRecs.reduce(function (s, r) { return s + r.balR; }, 0) / balRecs.length : null;
-      if (avgBalR === null && isNum(session[37])) {
-        var masked = session[37] & 0x7FFF;
-        avgBalR = (session[37] & 0x8000) ? masked : (100 - masked);
+      /* 左右バランス: 踏んでいない間のバランス値（0x80=右0%）を混ぜると
+         片脚だけの記録でも「左37:右63」のような嘘の平均になる。
+         左右パワーの合計（エネルギー比）を優先し、なければ
+         パワー>0の記録だけを平均する */
+      var avgBalR = null, oneSided = null, dupSides = false;
+      var sumLP = 0, sumRP = 0, cntLP = 0, cntRP = 0, hasDevPow = false;
+      var eqPow = 0, bothPow = 0;
+      recs.forEach(function (r) {
+        var lp = r.dev ? r.dev.left_power : null;
+        var rp = r.dev ? r.dev.right_power : null;
+        if (isNum(lp)) { sumLP += lp; if (lp > 0) cntLP++; hasDevPow = true; }
+        if (isNum(rp)) { sumRP += rp; if (rp > 0) cntRP++; hasDevPow = true; }
+        if (isNum(lp) && isNum(rp) && lp > 0 && rp > 0) { bothPow++; if (lp === rp) eqPow++; }
+      });
+      /* 左右が毎秒まったく同じ値のライドは、片側の値を両側に写した記録
+         （2025年9月の2本が該当）。50:50でも本当の両脚計測ではない */
+      if (bothPow >= 30 && eqPow / bothPow > 0.95) dupSides = true;
+      if (hasDevPow && sumLP + sumRP > 0) {
+        avgBalR = sumRP / (sumLP + sumRP) * 100;
+        if (cntLP < 30 && cntRP >= 30) oneSided = 'left';
+        else if (cntRP < 30 && cntLP >= 30) oneSided = 'right';
+      } else {
+        var balRecs = recs.filter(function (r) { return isNum(r.balR) && isNum(r.power) && r.power > 0; });
+        if (balRecs.length) {
+          avgBalR = balRecs.reduce(function (s, r) { return s + r.balR; }, 0) / balRecs.length;
+          if (avgBalR >= 97) oneSided = 'left';
+          else if (avgBalR <= 3) oneSided = 'right';
+        } else if (isNum(session[37])) {
+          var masked = session[37] & 0x7FFF;
+          avgBalR = (session[37] & 0x8000) ? masked : (100 - masked);
+        }
       }
       var pedal = detectPedaling(recs);
       var effLSeries = devSeries(recs, pedal.effL);
@@ -197,7 +253,9 @@
         return vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : null;
       }
       function effMean(series, sideKey) {
-        /* 効率は、その脚が踏んでいる間だけの平均（止まっている間の0を含めない） */
+        /* 効率は、その脚が踏んでいる間だけの平均（止まっている間の0を含めない）。
+           数秒分しかない脚の効率は当てにならないので30秒未満は表示しない
+           （12/12は左が5秒分だけで、39%と出てしまっていた） */
         if (!series) return null;
         var sum = 0, cnt = 0;
         for (var i = 0; i < recs.length; i++) {
@@ -206,7 +264,7 @@
           var pw = recs[i].dev ? recs[i].dev[sideKey] : null;
           if (isNum(pw) ? pw > 0 : v > 0) { sum += v; cnt++; }
         }
-        return cnt ? sum / cnt : null;
+        return cnt >= 30 ? sum / cnt : null;
       }
       /* ゾーン配分・がんばり度・力の平均（.db変換FITの開発者フィールド対応） */
       var cfgA = readConfig();
@@ -268,7 +326,7 @@
         ascent: ascent,
         descent: isNum(session[23]) ? session[23] : null,
         calories: calories2,
-        avgBalR: avgBalR,
+        avgBalR: avgBalR, oneSided: oneSided, dupSides: dupSides,
         avgTemp: timeWeightedMean(recs, 'temp'),
         avgLeftTE: isNum(session[41]) ? session[41] : timeWeightedMean(recs, 'leftTE'),
         avgRightTE: isNum(session[42]) ? session[42] : timeWeightedMean(recs, 'rightTE'),
@@ -444,14 +502,105 @@ function extractFolderId(text){
   return text;
 }
 
+
+/* ---------- 端末内キャッシュ（IndexedDB） ----------
+   開いた瞬間に前回のデータを表示し、Driveは差分（新規・変更）だけ読み込む。 */
+var CACHE_DB = "raidorogu-cache", CACHE_VER = 1;
+function idbOpen(){
+  return new Promise(function(res, rej){
+    if(!window.indexedDB){ rej(new Error("no idb")); return; }
+    var req = indexedDB.open(CACHE_DB, 1);
+    req.onupgradeneeded = function(){ req.result.createObjectStore("rides", { keyPath: "key" }); };
+    req.onsuccess = function(){ res(req.result); };
+    req.onerror = function(){ rej(req.error); };
+  });
+}
+function idbAll(){
+  return idbOpen().then(function(db){ return new Promise(function(res, rej){
+    var out = [];
+    var cur = db.transaction("rides", "readonly").objectStore("rides").openCursor();
+    cur.onsuccess = function(){ var c = cur.result; if(c){ out.push(c.value); c.continue(); } else res(out); };
+    cur.onerror = function(){ rej(cur.error); };
+  });}).catch(function(){ return []; });
+}
+function idbPut(entry){
+  return idbOpen().then(function(db){ return new Promise(function(res){
+    var tx = db.transaction("rides", "readwrite");
+    tx.objectStore("rides").put(entry);
+    tx.oncomplete = function(){ res(true); };
+    tx.onerror = function(){ res(false); };
+  });}).catch(function(){ return false; });
+}
+function idbDelete(key){
+  return idbOpen().then(function(db){ return new Promise(function(res){
+    var tx = db.transaction("rides", "readwrite");
+    tx.objectStore("rides").delete(key);
+    tx.oncomplete = function(){ res(true); };
+    tx.onerror = function(){ res(false); };
+  });}).catch(function(){ return false; });
+}
+function makeCacheEntry(key, name, size, modifiedTime, parsed, a){
+  var recs = parsed.records;
+  var stride = Math.max(1, Math.ceil(recs.length / 900));
+  function ds(arr){ if(!arr) return null; return arr.filter(function(_, i){ return i % stride === 0; }); }
+  var recsDs = recs.filter(function(_, i){ return i % stride === 0; }).map(function(r){
+    return { t: r.t, lat: r.lat, lon: r.lon, alt: r.alt, dist: r.dist, speed: r.speed,
+      power: r.power, hr: r.hr, cad: r.cad, temp: r.temp, balR: r.balR, balL: r.balL,
+      dev: r.dev ? { left_efficiency: r.dev.left_efficiency, right_efficiency: r.dev.right_efficiency } : {} };
+  });
+  var a2 = {};
+  Object.keys(a).forEach(function(k){ a2[k] = a[k]; });
+  a2.p1 = null;
+  a2.effLSeries = ds(a.effLSeries); a2.effRSeries = ds(a.effRSeries); a2.effAnySeries = ds(a.effAnySeries);
+  return { key: key, name: name, size: size, modifiedTime: modifiedTime, ver: CACHE_VER,
+    id: a.startT + "-" + Math.round(a.distance || 0), a: a2, recs: recsDs, p1: a.p1 || null };
+}
+function rideFromEntry(e){
+  return { id: e.id, name: e.name, parsed: { records: e.recs, session: null, lapsRaw: [] }, a: e.a, cacheKey: e.key, p1: e.p1 || null };
+}
+function recomputeFtpFields(ride){
+  /* FTP変更時: 保存済みの1秒パワー系列からゾーン・IF・TSSだけ計算し直す */
+  var cfg = readConfig(), ftp = cfg.ftp || 63, a = ride.a, p1 = ride.p1 || a.p1;
+  a.ftp = ftp;
+  if(p1 && p1.length){
+    var PZ = [[0,55],[55,75],[75,90],[90,105],[105,120],[120,150],[150,1e9]];
+    var zones = [0,0,0,0,0,0,0];
+    p1.forEach(function(w){
+      var pct = w / ftp * 100;
+      for(var zi = 0; zi < 7; zi++) if(pct >= PZ[zi][0] && pct < PZ[zi][1]){ zones[zi]++; break; }
+    });
+    a.powerZones = zones;
+  }
+  a.ifVal = (isNum(a.np) && ftp) ? a.np / ftp : null;
+  a.tssVal = (a.ifVal !== null && a.timerTime) ? (a.timerTime / 3600) * a.ifVal * a.ifVal * 100 : null;
+}
+function loadCacheIntoState(){
+  return idbAll().then(function(entries){
+    var valid = entries.filter(function(e){ return e && e.ver === CACHE_VER && e.a && e.recs; });
+    if(!valid.length) return 0;
+    state.rides = valid.map(rideFromEntry);
+    state.rides.sort(function(x, y){ return y.a.startT - x.a.startT; });
+    renderAll();
+    return valid.length;
+  });
+}
+
 /* ---------- ライド取り込み ---------- */
-function addRide(name, arrayBuffer){
+function addRide(name, arrayBuffer, meta){
   var parsed = parseFIT(arrayBuffer);
   var a = analyzeRide(parsed);
   if(!a.startT) throw new Error("日時が読めませんでした");
   var id = a.startT + "-" + Math.round(a.distance || 0);
-  for(var i=0;i<state.rides.length;i++) if(state.rides[i].id === id) return false;
-  state.rides.push({ id: id, name: name, parsed: parsed, a: a });
+  var key = meta && meta.key ? meta.key : ("local:" + name + ":" + (meta && meta.size ? meta.size : arrayBuffer.byteLength));
+  var entry = makeCacheEntry(key, name, meta && meta.size ? meta.size : arrayBuffer.byteLength,
+    meta && meta.modifiedTime ? meta.modifiedTime : "", parsed, a);
+  idbPut(entry);
+  var ride = rideFromEntry(entry);
+  ride.parsed = parsed; /* 今回はフルデータで表示（次回以降はキャッシュの間引き版） */
+  for(var i=0;i<state.rides.length;i++){
+    if(state.rides[i].cacheKey === key || state.rides[i].id === id){ state.rides[i] = ride; state.rides.sort(function(x,y){ return y.a.startT - x.a.startT; }); return true; }
+  }
+  state.rides.push(ride);
   state.rides.sort(function(x,y){ return y.a.startT - x.a.startT; });
   return true;
 }
@@ -548,30 +697,57 @@ function loadFromDrive(silent){
         setSync("err", "フォルダにFITファイルが見つかりませんでした", "もう一度");
         renderAll(); return;
       }
-      var done = 0, added = 0, failed = 0;
-      setProgress(0, files.length);
-      var chain = Promise.resolve();
-      files.forEach(function(f){
-        chain = chain.then(function(){
-          return driveFetch("https://www.googleapis.com/drive/v3/files/" + f.id + "?alt=media")
-            .then(function(r){ return r.arrayBuffer(); })
-            .then(function(buf){ if(addRide(f.name, buf)) added++; })
-            .catch(function(){ failed++; })
-            .then(function(){
-              done++; setProgress(done, files.length);
-              setSync("", "読み込み中… " + done + " / " + files.length + " 本", "読み込み中");
-              if(done % 5 === 0) renderAll();
-            });
+      /* 差分だけ読み込む: 端末内キャッシュと照合し、新規・変更分だけ取得する */
+      return idbAll().then(function(entries){
+        var byKey = {};
+        entries.forEach(function(e){ byKey[e.key] = e; });
+        var liveIds = {};
+        var toFetch = files.filter(function(f){
+          var key = "drive:" + f.id;
+          liveIds[key] = true;
+          var e = byKey[key];
+          return !e || e.ver !== CACHE_VER || String(e.size) !== String(f.size) || e.modifiedTime !== f.modifiedTime;
         });
-      });
-      chain.then(function(){
-        state.loading = false;
-        var now = new Date();
-        setSync("ok", "Driveから" + state.rides.length + "本を読み込み済み（" +
-          now.getHours() + ":" + ("0"+now.getMinutes()).slice(-2) + " 更新）" +
-          (failed ? "／読めなかったファイル " + failed + "件" : ""), "更新");
-        renderAll();
-        if(added) toast(added + "本のライドを読み込みました");
+        /* Driveから消えたファイルは表示とキャッシュからも外す */
+        entries.forEach(function(e){
+          if(e.key.indexOf("drive:") === 0 && !liveIds[e.key]){
+            idbDelete(e.key);
+            state.rides = state.rides.filter(function(r){ return r.cacheKey !== e.key; });
+          }
+        });
+        var done = 0, added = 0, failed = 0;
+        if(!toFetch.length){
+          state.loading = false;
+          var now0 = new Date();
+          setSync("ok", state.rides.length + "本を表示中（" +
+            now0.getHours() + ":" + ("0"+now0.getMinutes()).slice(-2) + " 確認・新しいライドはありません）", "更新");
+          renderAll();
+          return;
+        }
+        setProgress(0, toFetch.length);
+        var chain = Promise.resolve();
+        toFetch.forEach(function(f){
+          chain = chain.then(function(){
+            return driveFetch("https://www.googleapis.com/drive/v3/files/" + f.id + "?alt=media")
+              .then(function(r){ return r.arrayBuffer(); })
+              .then(function(buf){ if(addRide(f.name, buf, { key: "drive:" + f.id, size: f.size, modifiedTime: f.modifiedTime })) added++; })
+              .catch(function(){ failed++; })
+              .then(function(){
+                done++; setProgress(done, toFetch.length);
+                setSync("", "新しいライドを読み込み中… " + done + " / " + toFetch.length + " 本", "読み込み中");
+                if(done % 5 === 0) renderAll();
+              });
+          });
+        });
+        return chain.then(function(){
+          state.loading = false;
+          var now = new Date();
+          setSync("ok", state.rides.length + "本を表示中（" +
+            now.getHours() + ":" + ("0"+now.getMinutes()).slice(-2) + " 更新・差分 " + added + " 本）" +
+            (failed ? "／読めなかったファイル " + failed + "件" : ""), "更新");
+          renderAll();
+          if(added) toast(added + "本のライドを読み込みました");
+        });
       });
     }).catch(function(e){
       state.loading = false;
@@ -602,7 +778,7 @@ function loadFiles(fileList){
   files.forEach(function(f){
     chain = chain.then(function(){
       return f.arrayBuffer().then(function(buf){
-        if(addRide(f.name, buf)) added++;
+        if(addRide(f.name, buf, { size: f.size })) added++;
       }).catch(function(){ failed++; }).then(function(){
         done++; setProgress(done, files.length); renderAll();
       });
@@ -1049,7 +1225,9 @@ function renderDetail(){
       kv("最大パワー", a.maxPower ? fmtInt(a.maxPower) + " <small>W</small>" : null) +
       kv("平均ケイデンス", a.avgCad ? fmtInt(a.avgCad) + " <small>rpm（1分間の回転数）</small>" : null) +
       kv("平均心拍", a.avgHr ? fmtInt(a.avgHr) + " <small>bpm</small>" : null) +
-      '<p class="cap" style="margin:8px 0 0">NPは坂や信号待ちの影響をならした「実質の平均」です。IFはFTP（' + a.ftp + 'W）に対するきつさ、TSSはきつさ×時間の合計です。</p>';
+      '<p class="cap" style="margin:8px 0 0">NPは坂や信号待ちの影響をならした「実質の平均」です。IFはFTP（' + a.ftp + 'W）に対するきつさ、TSSはきつさ×時間の合計です。</p>' +
+      (a.oneSided ? '<p class="cap" style="margin:8px 0 0;color:#c0392b">このライドは' + (a.oneSided === 'left' ? '左' : '右') + 'のパワーが記録されていないため、パワー・NP・TSSは' + (a.oneSided === 'left' ? '右' : '左') + '脚分だけの値です。センサーが直ると数値が変わります。</p>' : '') +
+      (a.dupSides ? '<p class="cap" style="margin:8px 0 0">このライドのパワーは片側の値を両側に写した記録のため、今のFTP（' + a.ftp + 'W）基準のIF・TSSは他のライドと比べられません。</p>' : '');
   } else if(eff){
     html += '<div class="effort">' + [1,2,3,4,5].map(function(i){
         return '<i class="' + (i <= eff.level ? "on" : "") + '"></i>'; }).join("") + '</div>' +
@@ -1093,8 +1271,10 @@ function renderDetail(){
     if(a.avgBalR !== null && a.avgBalR !== undefined){
       var right = Math.round(a.avgBalR), left = 100 - right;
       html += '<p class="cap">ペダルを踏む力の左右の割合です。50：50に近いほど均等です。</p>' +
-        '<div class="balbar"><span class="l" style="flex:' + left + '">左 ' + left + '%</span>' +
-        '<span class="r" style="flex:' + right + '">右 ' + right + '%</span></div>';
+        '<div class="balbar"><span class="l" style="flex:' + Math.max(left, 4) + '">左 ' + left + '%</span>' +
+        '<span class="r" style="flex:' + Math.max(right, 4) + '">右 ' + right + '%</span></div>' +
+        (a.oneSided ? '<p class="cap" style="color:#c0392b">このライドは' + (a.oneSided === 'left' ? '右' : '左') + '脚だけが記録されています。' + (a.oneSided === 'left' ? '左' : '右') + 'センサーの電池や接続を確認してみてください。</p>' : '') +
+        (a.dupSides ? '<p class="cap">このライドは左右がまったく同じ値で記録されています。片側の値を両側に写した記録の可能性があり、50：50は実測ではありません。</p>' : '');
     }
     if(a.avgEffL || a.avgEffR){
       html += '<p class="cap" style="margin-top:12px">ペダリング効率は、踏んだ力のうち「進む向き」に使えた割合です。高いほど無駄が少ない踏み方です。</p>';
@@ -1199,7 +1379,15 @@ function renderDetail(){
     var series;
     if(mt.key === "eff"){
       var srcSeries = a.effAnySeries || a.effRSeries || a.effLSeries;
-      var effRecs = recs.map(function(r, i){ return { t: r.t, dist: r.dist, lat: r.lat, lon: r.lon, eff: srcSeries ? srcSeries[i] : null }; });
+      var sideKey = a.effAnySeries ? null : (a.effRSeries ? "right_power" : "left_power");
+      /* 踏んでいない間の効率0を混ぜるとグラフが0に張り付くため、その脚が
+         踏んでいる間だけを残す */
+      var effRecs = recs.map(function(r, i){
+        var v = srcSeries ? srcSeries[i] : null;
+        var pw = sideKey ? (r.dev ? r.dev[sideKey] : null) : r.power;
+        if(isNum(pw) && pw <= 0) v = null;
+        return { t: r.t, dist: r.dist, lat: r.lat, lon: r.lon, eff: v };
+      });
       series = bucketSeries(effRecs, "eff", null);
     } else {
       series = bucketSeries(recs, mt.key, mt.conv);
@@ -1287,6 +1475,10 @@ function renderSettings(){
   '<section><div class="sec-head"><h2>6. iPhoneのアイコンからログインできないとき</h2></div>' +
   '<div class="card"><p style="margin:0;line-height:1.8;font-size:14px">iPhoneでホーム画面のアイコンから起動したとき、Googleログインが進まない・戻ってしまう場合は、<b>Safariのタブでこのページを開いて</b>「読み込む」を押してください。Safari側でログインできれば、そのまま通常どおり使えます。</p></div></section>' +
 
+  '<section><div class="sec-head"><h2>端末内の保存データ</h2></div>' +
+  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">読み込んだライドはこの端末に保存され、次回からは開いた瞬間に表示されます。Driveの確認は、新しいファイルと変わったファイルだけを読み込む差分方式です。表示がおかしいときは、下のボタンで保存データを消して読み直してください（Driveのファイルは消えません）。</p>' +
+  '<button type="button" class="btn btn-sub btn-block" id="clearCache">保存データを消して読み直す</button></div></section>' +
+
   '<section><div class="sec-head"><h2>ファイルから直接読む</h2></div>' +
   '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">Driveを使わなくても、FITファイルを直接選んで表示できます（複数選択OK）。</p>' +
   '<button type="button" class="btn btn-sub btn-block" id="pickFiles">FITファイルを選ぶ</button></div></section>';
@@ -1297,13 +1489,25 @@ function renderSettings(){
     if(!cid){ toast("クライアントIDを入れてください"); return; }
     var ftp = parseInt($("ftpInput").value, 10), maxHr = parseInt($("maxHrInput").value, 10);
     writeConfig({ cid: cid, folder: folder, ftp: ftp > 0 ? ftp : 63, maxHr: maxHr > 0 ? maxHr : 190 });
-    state.rides = state.rides.map(function(r){ return { id: r.id, name: r.name, parsed: r.parsed, a: analyzeRide(r.parsed) }; });
+    state.rides.forEach(function(r){ recomputeFtpFields(r); });
     state.token = null;
     toast("保存しました。Driveから読み込みます");
     showView("home");
     loadFromDrive(false);
   });
   $("pickFiles").addEventListener("click", function(){ $("fileInput").click(); });
+  $("clearCache").addEventListener("click", function(){
+    idbAll().then(function(entries){
+      var chain = Promise.resolve();
+      entries.forEach(function(e){ chain = chain.then(function(){ return idbDelete(e.key); }); });
+      return chain;
+    }).then(function(){
+      state.rides = [];
+      toast("保存データを消しました。Driveから読み直します");
+      showView("home");
+      loadFromDrive(false);
+    });
+  });
 }
 
 /* ---------- 画面切り替え ---------- */
@@ -1341,6 +1545,7 @@ document.addEventListener("DOMContentLoaded", function(){
   });
   var cameBack = handleAuthReturn();
   renderAll();
+  loadCacheIntoState();
   /* 設定済みなら、開いた瞬間にDriveから自動読み込み */
   if(readConfig().cid){
     if(cameBack || storedToken()) loadFromDrive(true);
