@@ -16,11 +16,12 @@
       "purpose": "maskable"
     }
   ],
+  "id": "./",
   "lang": "ja",
   "name": "ライドログ",
   "orientation": "portrait",
-  "scope": "../",
+  "scope": "./",
   "short_name": "ライドログ",
-  "start_url": "../",
+  "start_url": "./",
   "theme_color": "#0d6e69"
 }
