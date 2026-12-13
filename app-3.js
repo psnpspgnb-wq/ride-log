@@ -46,7 +46,7 @@
     },
     readChunk: function(retry){
       var self = this;
-      return this.device.transferIn(this.epIn, 262144).then(function(r){
+      return this.device.transferIn(this.epIn, 65536).then(function(r){
         if(r.status === "stall" && !retry){
           slog("受信の詰まりを解除して再試行");
           return self.device.clearHalt("in", self.epIn).catch(function(){}).then(function(){ return self.readChunk(true); });
@@ -65,6 +65,7 @@
        応答コンテナが現れるまでをデータとして集める。 */
     transact: function(code, params){
       var self = this;
+      slog("操作 0x" + code.toString(16) + " を送信");
       return this.send(code, params).then(function(){
         var dataParts = [], streaming = false;
         function finish(rcode, rparams){
@@ -200,6 +201,13 @@
         }
         return device.selectAlternateInterface(iface.num, iface.alt.alternateSetting).catch(function(){}).then(function(){
           return tryClaim(1);
+        }).then(function(){
+          /* 前の利用者（Androidのファイル機能）のセッション残りを消す */
+          return device.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x66, value: 0, index: iface.num }).catch(function(e){
+            slog("リセット要求は送れませんでした: " + (e && e.message ? e.message : e));
+          });
+        }).then(function(){
+          return new Promise(function(r){ setTimeout(r, 400); });
         });
       }).then(function(){
         return self.transact(0x1001, []); /* GetDeviceInfo */
@@ -406,7 +414,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v10");
+    slog("USB同期の版: v11");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
