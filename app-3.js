@@ -280,7 +280,7 @@
     });
   }
 
-  function findLogFit(storageId){
+  function findRideFiles(storageId){
     return listDir(storageId, 0xFFFFFFFF).then(function(root){
       slog("ルート: " + root.map(function(i){ return i.name; }).join(", "));
       var pioneer = root.filter(function(i){ return i.format === 0x3001 && /pioneer/i.test(i.name); })[0];
@@ -289,8 +289,12 @@
     }).then(function(dirs){
       slog("Pioneer内: " + dirs.map(function(i){ return i.name; }).join(", "));
       var logfit = dirs.filter(function(i){ return i.format === 0x3001 && /logfit/i.test(i.name); })[0];
-      if(!logfit) throw new Error("LogFitフォルダが見つかりません。CA600でFITファイルを作成してください");
-      return listDir(storageId, logfit.handle);
+      var log = dirs.filter(function(i){ return i.format === 0x3001 && /^log$/i.test(i.name); })[0];
+      var out = { fits: [], dbs: [] };
+      var chain = Promise.resolve();
+      if(logfit) chain = chain.then(function(){ return listDir(storageId, logfit.handle); }).then(function(fs){ out.fits = fs; });
+      if(log) chain = chain.then(function(){ return listDir(storageId, log.handle); }).then(function(fs){ out.dbs = fs; });
+      return chain.then(function(){ return out; });
     });
   }
 
@@ -347,25 +351,40 @@
       slog("接続OK");
       return MTP.storageId();
     }).then(function(sid){
-      return findLogFit(sid);
+      return findRideFiles(sid);
     }).then(function(files){
-      var fits = files.filter(function(f){ return /\.fit$/i.test(f.name); });
-      slog("FITファイル: " + fits.length + "件");
-      if(!fits.length){ setUsbStatus("CA600にFITファイルがありません。CA600の履歴からFITファイルを作成してください", "err"); return null; }
+      var fits = files.fits.filter(function(f){ return /\.fit$/i.test(f.name); });
+      var dbs = files.dbs.filter(function(f){ return /\.db$/i.test(f.name); });
+      slog("FITファイル: " + fits.length + "件 / ログ(.db): " + dbs.length + "件");
+      if(!fits.length && !dbs.length){ setUsbStatus("CA600にライドの記録が見つかりませんでした", "err"); return null; }
       return driveListNames(cfg.folder).then(function(existing){
-        var todo = fits.filter(function(f){ return !existing[f.name]; });
+        var todo = [];
+        var covered = {};
+        fits.forEach(function(f){ covered[f.name] = true; if(!existing[f.name]) todo.push({ name: f.name, handle: f.handle, db: false }); });
+        dbs.forEach(function(f){
+          var fitName = f.name.replace(/\.db$/i, ".fit");
+          if(!existing[fitName] && !covered[fitName]) todo.push({ name: fitName, handle: f.handle, db: true, src: f.name });
+        });
         slog("未アップロード: " + todo.length + "件");
         if(!todo.length){ setUsbStatus("新しいライドはありませんでした", "ok"); return null; }
         var chain = Promise.resolve(), done = 0;
         todo.forEach(function(f){
           chain = chain.then(function(){
-            setUsbStatus("アップロード中… " + (done + 1) + " / " + todo.length + "（" + f.name + "）");
+            setUsbStatus((f.db ? "変換してアップロード中… " : "アップロード中… ") + (done + 1) + " / " + todo.length + "（" + f.name + "）");
             return MTP.getObject(f.handle);
           }).then(function(bytes){
-            slog(f.name + " 取得 " + bytes.length + "バイト");
+            slog((f.src || f.name) + " 取得 " + bytes.length + "バイト");
+            if(!f.db) return bytes;
+            return window.DbToFit.convertDb(bytes).then(function(fitBytes){
+              slog(f.name + " へ変換 " + fitBytes.length + "バイト");
+              return fitBytes;
+            });
+          }).then(function(bytes){
             return driveUpload(cfg.folder, f.name, bytes);
           }).then(function(){
             done++; slog(f.name + " アップロード完了");
+          }).catch(function(err){
+            slog(f.name + " で失敗: " + (err && err.message ? err.message : err));
           });
         });
         return chain.then(function(){
@@ -414,7 +433,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v11");
+    slog("USB同期の版: v12（.db変換対応）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
