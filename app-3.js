@@ -474,7 +474,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v15（差分読み込み対応）");
+    slog("USB同期の版: v16（オフライン対応）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
