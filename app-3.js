@@ -135,7 +135,13 @@
             if(a.interfaceClass === 6 && !iface) iface = { num: i.interfaceNumber, alt: a };
           });
         });
-        if(!iface) throw new Error("CA600の通信口が見つかりません");
+        if(!iface){
+          var found = [];
+          device.configuration.interfaces.forEach(function(i){
+            i.alternates.forEach(function(a){ found.push("class" + a.interfaceClass + "/sub" + a.interfaceSubclass + "/proto" + a.interfaceProtocol); });
+          });
+          throw new Error("CA600の通信口が見つかりません（見つかった口: " + found.join(", ") + "）");
+        }
         /* MTPの口にはバルクIN/OUTと割り込みINがある。バルクだけを選ぶ
            （割り込み口を選ぶとデータが読めない） */
         iface.alt.endpoints.forEach(function(e){
@@ -338,8 +344,8 @@
     if(!navigator.usb){ card.style.display = "none"; return; }
     card.style.display = "block";
     btn.addEventListener("click", function(){
-      navigator.usb.requestDevice({ filters: [{ classCode: 6 }] }).then(function(device){
-        slog("機器: " + (device.productName || device.vendorId));
+      navigator.usb.requestDevice({ filters: [{}] }).then(function(device){
+        slog("機器: " + (device.productName || "?") + " / " + (device.manufacturerName || "?") + " VID=" + device.vendorId.toString(16) + " PID=" + device.productId.toString(16) + " class=" + device.deviceClass);
         ensureTokenThenSync(device);
       }).catch(function(err){
         if(err && err.name !== "NotFoundError") setUsbStatus("機器を選べませんでした", "err");
