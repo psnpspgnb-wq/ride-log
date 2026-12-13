@@ -161,8 +161,23 @@
           if(e.direction === "out") self.epOut = e.endpointNumber;
         });
         if(!self.epIn || !self.epOut) throw new Error("CA600の通信口が見つかりません");
-        return device.claimInterface(iface.num).catch(function(){
-          throw new Error("CA600を開けませんでした。ファイルアプリを閉じて、CA600を抜き差ししてからもう一度試してください");
+        /* Android側が口を掴んでいると開けないため、リセットと再試行で開く */
+        slog("通信口 " + iface.num + " を開きます（IN=" + self.epIn + " OUT=" + self.epOut + "）");
+        function tryClaim(n){
+          return device.claimInterface(iface.num).then(function(){
+            slog("通信口を開きました");
+          }).catch(function(err){
+            slog("開けませんでした（" + n + "回目）: " + (err && err.message ? err.message : err));
+            if(n >= 3) throw new Error("CA600を開けませんでした。ファイルアプリを閉じて、CA600を抜き差ししてからもう一度試してください");
+            return device.reset().catch(function(){}).then(function(){
+              return new Promise(function(r){ setTimeout(r, 600); });
+            }).then(function(){
+              return device.selectConfiguration(1).catch(function(){});
+            }).then(function(){ return tryClaim(n + 1); });
+          });
+        }
+        return device.selectAlternateInterface(iface.num, iface.alt.alternateSetting).catch(function(){}).then(function(){
+          return tryClaim(1);
         });
       }).then(function(){
         return self.transact(0x1001, []); /* GetDeviceInfo */
@@ -369,7 +384,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v8");
+    slog("USB同期の版: v9");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
