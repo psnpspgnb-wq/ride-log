@@ -30,19 +30,45 @@
     for(var i = 0; i < s.length; i++) this.bytes.push(s.charCodeAt(i) & 0xFF);
     this.bytes.push(0);
   };
-  ByteWriter.prototype.def = function(local, globalNum, fields){
-    this.u8(0x40 | local);
+  ByteWriter.prototype.def = function(local, globalNum, fields, devFields){
+    this.u8(0x40 | local | (devFields && devFields.length ? 0x20 : 0));
     this.u8(0); /* reserved */
     this.u8(0); /* little endian */
     this.u16(globalNum);
     this.u8(fields.length);
     var self = this;
     fields.forEach(function(f){ self.u8(f[0]); self.u8(f[1]); self.u8(f[2]); });
+    if(devFields && devFields.length){
+      this.u8(devFields.length);
+      devFields.forEach(function(f){ self.u8(f[0]); self.u8(f[1]); self.u8(0); /* developer_data_index 0 */ });
+    }
   };
   ByteWriter.prototype.hdr = function(local){ this.u8(local); };
 
+  function decodeTangential(b){
+    if(!b || b.length < 11) return null;
+    var out = [], bits = "";
+    for(var i = 0; i < 11; i++){ var s2 = b[i].toString(2); while(s2.length < 8) s2 = "0" + s2; bits += s2; }
+    for(var k = 0; k < 12; k++){
+      var v = parseInt(bits.slice(k * 7, k * 7 + 7), 2);
+      out.push(v >= 64 ? v - 128 : v);
+    }
+    return out;
+  }
+  function decodeRadial(b){
+    if(!b || b.length < 6) return null;
+    var out = [];
+    for(var i = 0; i < 6; i++){
+      var hi = (b[i] >> 4) & 0xF, lo = b[i] & 0xF;
+      out.push(hi >= 8 ? hi - 16 : hi);
+      out.push(lo >= 8 ? lo - 16 : lo);
+    }
+    return out;
+  }
+
   /* rows: [id, gottimeMs, temp10, altMm, distM, lat1e7, lon1e7, speed100, accMm,
-            lpower, rpower, lEff, rEff, hr, cadence] */
+            lpower, rpower, lEff, rEff, hr, cadence, wotimeMs,
+            lTangential, lRadial, rTangential, rRadial] */
   function convertRows(rows){
     if(!rows.length) throw new Error("記録がありません");
     var recs = [];
@@ -85,7 +111,11 @@
         if(startLat == null){ startLat = lat; startLon = lon; }
         endLat = lat; endLon = lon;
       }
-      recs.push({ ts: ts, lat: lat, lon: lon, alt: alt, dist: dist, temp: temp, hr: hr, cad: cad, spd: spd, gpsAcc: gpsAcc, pow: pow, bal: bal, grade: grade });
+      recs.push({ ts: ts, lat: lat, lon: lon, alt: alt, dist: dist, temp: temp, hr: hr, cad: cad, spd: spd, gpsAcc: gpsAcc, pow: pow, bal: bal, grade: grade,
+        effL: (r[11] == null ? 0xFF : Math.min(254, r[11])), effR: (r[12] == null ? 0xFF : Math.min(254, r[12])),
+        powL: (r[9] == null ? 0xFFFF : Math.min(0xFFFE, r[9])), powR: (r[10] == null ? 0xFFFF : Math.min(0xFFFE, r[10])),
+        tanL: decodeTangential(r[16]), radL: decodeRadial(r[17]),
+        tanR: decodeTangential(r[18]), radR: decodeRadial(r[19]) });
     });
     var startTs = recs[0].ts, endTs = recs[recs.length - 1].ts;
     var elapsed = (rows[rows.length - 1][1] - rows[0][1]) / 1000;
@@ -103,13 +133,34 @@
     /* event (21): start */
     w.def(1, 21, [[253,4,6],[0,1,2],[1,1,2]]);
     w.hdr(1); w.u32(startTs); w.u8(0); w.u8(0);
+    /* 開発者フィールド定義（ペダリング効率・左右パワー・12点の力） */
+    w.def(6, 207, [[0,1,2],[3,1,2],[4,2,4]]);
+    w.hdr(6); w.u8(0); w.u8(0); w.u16(100);
+    var devDefs = [
+      [0, 2, "left_efficiency", "%"], [1, 2, "right_efficiency", "%"],
+      [2, 4, "left_power", "W"], [3, 4, "right_power", "W"],
+      [4, 1, "left_tangential", ""], [5, 1, "left_radial", ""],
+      [6, 1, "right_tangential", ""], [7, 1, "right_radial", ""]
+    ];
+    w.def(7, 206, [[0,1,2],[1,1,2],[2,1,2],[3,20,7],[8,4,7]]);
+    devDefs.forEach(function(d){
+      w.hdr(7); w.u8(0); w.u8(d[0]); w.u8(d[1]);
+      var nm = d[2]; for(var i = 0; i < 20; i++) w.u8(i < nm.length ? nm.charCodeAt(i) : 0);
+      var un = d[3]; for(var j = 0; j < 4; j++) w.u8(j < un.length ? un.charCodeAt(j) : 0);
+    });
     /* record (20) */
-    w.def(2, 20, [[253,4,6],[0,4,5],[1,4,5],[2,2,4],[31,1,2],[5,4,6],[13,1,1],[3,1,2],[4,1,2],[6,2,4],[9,2,3],[7,2,4],[30,1,2]]);
+    w.def(2, 20, [[253,4,6],[0,4,5],[1,4,5],[2,2,4],[31,1,2],[5,4,6],[13,1,1],[3,1,2],[4,1,2],[6,2,4],[9,2,3],[7,2,4],[30,1,2]],
+      [[0,1],[1,1],[2,2],[3,2],[4,12],[5,12],[6,12],[7,12]]);
+    function writeVec(v){
+      for(var i = 0; i < 12; i++) w.s8(v ? v[i] : 0x7F);
+    }
     recs.forEach(function(r){
       w.hdr(2);
       w.u32(r.ts); w.i32(r.lat); w.i32(r.lon); w.u16(r.alt); w.u8(r.gpsAcc);
       w.u32(r.dist); w.s8(r.temp); w.u8(r.hr); w.u8(r.cad); w.u16(r.spd);
       w.u16(r.grade & 0xFFFF); w.u16(r.pow); w.u8(r.bal);
+      w.u8(r.effL); w.u8(r.effR); w.u16(r.powL); w.u16(r.powR);
+      writeVec(r.tanL); writeVec(r.radL); writeVec(r.tanR); writeVec(r.radR);
     });
     /* event: stop_all */
     w.hdr(1); w.u32(endTs); w.u8(0); w.u8(4);
@@ -186,7 +237,8 @@
           "SELECT c._id, c.gottime, c.temperature, c.altitude, c.wodistance," +
           " g.latitude, g.longitude, g.speed_gps, g.accuracy," +
           " p.lpower, p.rpower, p.l_efficiency, p.r_efficiency," +
-          " h.heartrate, cd.cadence, c.wotime" +
+          " h.heartrate, cd.cadence, c.wotime," +
+          " p.l_tangential, p.l_radial, p.r_tangential, p.r_radial" +
           " FROM cycleprimarydata c" +
           " LEFT JOIN gpsdata g ON g.record_id = c._id" +
           " LEFT JOIN pedalingsensor p ON p.record_id = c._id" +
