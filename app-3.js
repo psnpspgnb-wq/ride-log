@@ -129,12 +129,23 @@
       return device.open().then(function(){
         if(device.configuration === null) return device.selectConfiguration(1);
       }).then(function(){
-        var iface = null;
+        /* CA600のMTP口はベンダー固有クラス(255)のため、クラス6に限らず
+           バルクIN/OUTの対を持つ口を選ぶ（クラス6を優先） */
+        var iface = null, fallback = null;
         device.configuration.interfaces.forEach(function(i){
           i.alternates.forEach(function(a){
-            if(a.interfaceClass === 6 && !iface) iface = { num: i.interfaceNumber, alt: a };
+            var hasIn = false, hasOut = false;
+            a.endpoints.forEach(function(e){
+              if(e.type === "bulk" && e.direction === "in") hasIn = true;
+              if(e.type === "bulk" && e.direction === "out") hasOut = true;
+            });
+            if(hasIn && hasOut){
+              if(a.interfaceClass === 6 && !iface) iface = { num: i.interfaceNumber, alt: a };
+              else if(!fallback) fallback = { num: i.interfaceNumber, alt: a };
+            }
           });
         });
+        if(!iface) iface = fallback;
         if(!iface){
           var found = [];
           device.configuration.interfaces.forEach(function(i){
@@ -358,7 +369,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v7");
+    slog("USB同期の版: v8");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
