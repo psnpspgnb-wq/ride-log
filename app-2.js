@@ -196,8 +196,65 @@
         var vals = s.filter(isNum);
         return vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : null;
       }
+      function effMean(series, sideKey) {
+        /* 効率は、その脚が踏んでいる間だけの平均（止まっている間の0を含めない） */
+        if (!series) return null;
+        var sum = 0, cnt = 0;
+        for (var i = 0; i < recs.length; i++) {
+          var v = series[i];
+          if (!isNum(v)) continue;
+          var pw = recs[i].dev ? recs[i].dev[sideKey] : null;
+          if (isNum(pw) ? pw > 0 : v > 0) { sum += v; cnt++; }
+        }
+        return cnt ? sum / cnt : null;
+      }
+      /* ゾーン配分・がんばり度・力の平均（.db変換FITの開発者フィールド対応） */
+      var cfgA = readConfig();
+      var ftp = cfgA.ftp || 63, maxHrCfg = cfgA.maxHr || 190;
+      var PZ = [[0,55],[55,75],[75,90],[90,105],[105,120],[120,150],[150,1e9]];
+      var powerZones = [0,0,0,0,0,0,0], pzTotal = 0;
+      if (p1) p1.forEach(function(w){
+        var pct = w / ftp * 100;
+        for (var zi = 0; zi < 7; zi++) if (pct >= PZ[zi][0] && pct < PZ[zi][1]) { powerZones[zi]++; break; }
+        pzTotal++;
+      });
+      var HZ = [[0,60],[60,70],[70,80],[80,90],[90,1e9]];
+      var hrZones = [0,0,0,0,0], hzTotal = 0;
+      recs.forEach(function(r){
+        if (!isNum(r.hr)) return;
+        var pct = r.hr / maxHrCfg * 100;
+        for (var zi = 0; zi < 5; zi++) if (pct >= HZ[zi][0] && pct < HZ[zi][1]) { hrZones[zi]++; break; }
+        hzTotal++;
+      });
+      var ifVal = (isNum(np) && ftp) ? np / ftp : null;
+      var tssVal = (ifVal !== null && timerTime) ? (timerTime / 3600) * ifVal * ifVal * 100 : null;
+      var energyKj = null;
+      if (p1) energyKj = p1.reduce(function(s2, w){ return s2 + w; }, 0) / 1000;
+      var calories2 = isNum(session[11]) ? session[11] : (energyKj !== null ? Math.round(energyKj) : null);
+      function forceAvg(side){
+        if (!pedal.force || !pedal.force[side]) return null;
+        var tName = pedal.force[side].t, rName = pedal.force[side].r;
+        if (!tName) return null;
+        var tSum = [], rSum = [], cnt = 0;
+        for (var i = 0; i < 12; i++) { tSum.push(0); rSum.push(0); }
+        recs.forEach(function(r){
+          var pwSide = side === "left" ? (r.dev ? r.dev.left_power : null) : (r.dev ? r.dev.right_power : null);
+          if (!isNum(pwSide) || pwSide < 20) return;
+          var tv = r.dev ? r.dev[tName] : null;
+          if (!Array.isArray(tv) || tv.length < 12) return;
+          var rv = rName && r.dev ? r.dev[rName] : null;
+          for (var i = 0; i < 12; i++) { tSum[i] += tv[i] || 0; rSum[i] += (rv && rv[i]) || 0; }
+          cnt++;
+        });
+        if (cnt < 30) return null;
+        return { t: tSum.map(function(x){ return x / cnt; }), r: rSum.map(function(x){ return x / cnt; }), n: cnt };
+      }
+      var forceL = forceAvg("left"), forceR = forceAvg("right");
       return {
         startT: startT, endT: endT, elapsed: elapsed, timerTime: timerTime,
+        powerZones: pzTotal ? powerZones : null, hrZones: hzTotal ? hrZones : null,
+        ifVal: ifVal, tssVal: tssVal, ftp: ftp,
+        forceL: forceL, forceR: forceR,
         distance: distance,
         avgSpeed: isNum(session[14]) ? session[14] : (distance && timerTime ? distance / timerTime : null),
         maxSpeed: isNum(session[15]) ? session[15] : maxOf(recs, 'speed'),
@@ -210,7 +267,7 @@
         maxHr: isNum(session[17]) ? session[17] : maxOf(recs, 'hr'),
         ascent: ascent,
         descent: isNum(session[23]) ? session[23] : null,
-        calories: isNum(session[11]) ? session[11] : null,
+        calories: calories2,
         avgBalR: avgBalR,
         avgTemp: timeWeightedMean(recs, 'temp'),
         avgLeftTE: isNum(session[41]) ? session[41] : timeWeightedMean(recs, 'leftTE'),
@@ -219,7 +276,7 @@
         avgRightPS: isNum(session[44]) ? session[44] : timeWeightedMean(recs, 'rightPS'),
         pedal: pedal,
         effLSeries: effLSeries, effRSeries: effRSeries, effAnySeries: effAnySeries,
-        avgEffL: seriesMean(effLSeries), avgEffR: seriesMean(effRSeries), avgEffAny: seriesMean(effAnySeries),
+        avgEffL: effMean(effLSeries, 'left_power'), avgEffR: effMean(effRSeries, 'right_power'), avgEffAny: seriesMean(effAnySeries),
         fastest1km: fastest1km(recs),
         hasGPS: recs.filter(function (r) { return isNum(r.lat) && isNum(r.lon); }).length >= 2,
         hasPower: hasPower
@@ -336,7 +393,9 @@ function readStoredConfig(){
     if(!cfg || typeof cfg !== "object") return null;
     return {
       cid: typeof cfg.cid === "string" ? cfg.cid : "",
-      folder: (typeof cfg.folder === "string" && cfg.folder) ? cfg.folder : DEFAULT_FOLDER
+      folder: (typeof cfg.folder === "string" && cfg.folder) ? cfg.folder : DEFAULT_FOLDER,
+      ftp: isNum(cfg.ftp) && cfg.ftp > 0 ? cfg.ftp : 63,
+      maxHr: isNum(cfg.maxHr) && cfg.maxHr > 0 ? cfg.maxHr : 190
     };
   }catch(e){ return null; }
 }
@@ -344,7 +403,9 @@ function storeConfig(cfg){
   try{
     window.localStorage.setItem(CONFIG_KEY, JSON.stringify({
       cid: cfg.cid || "",
-      folder: cfg.folder || DEFAULT_FOLDER
+      folder: cfg.folder || DEFAULT_FOLDER,
+      ftp: cfg.ftp || 63,
+      maxHr: cfg.maxHr || 190
     }));
   }catch(e){ /* localStorageが使えない環境ではハッシュのみで続行 */ }
 }
@@ -361,7 +422,9 @@ function readConfig(){
   var stored = readStoredConfig();
   var cfg = {
     cid: hashCfg.cid || (stored && stored.cid ? stored.cid : DEFAULT_CID),
-    folder: hashCfg.folder || (stored ? stored.folder : DEFAULT_FOLDER)
+    folder: hashCfg.folder || (stored ? stored.folder : DEFAULT_FOLDER),
+    ftp: stored ? stored.ftp : 63,
+    maxHr: stored ? stored.maxHr : 190
   };
   /* ハッシュで開いた設定は端末にも残し、次回のアイコン起動へ引き継ぐ */
   if(hasHash && cfg.cid) storeConfig(cfg);
@@ -667,6 +730,29 @@ function renderHome(){
         '<div class="lab">' + m.label + '</div></div>';
     }).join("") + '</div>' +
     '<p class="cap" style="margin:12px 0 0;font-size:12px;color:var(--sub)">数字はその月の合計kmです。黄色が今月です。</p></div></section>';
+  /* 週間のがんばり（TSS） */
+  var weeks = [];
+  var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  for(var wi = 7; wi >= 0; wi--){
+    var wStart = new Date(monday.getTime() - wi * 7 * 86400000);
+    var wEnd = new Date(wStart.getTime() + 7 * 86400000);
+    var tss = state.rides.filter(function(r){
+      var t = r.a.startT; return t >= wStart.getTime() && t < wEnd.getTime();
+    }).reduce(function(sm, r){ return sm + (r.a.tssVal || 0); }, 0);
+    weeks.push({ label: (wStart.getMonth()+1) + "/" + wStart.getDate(), tss: tss, now: wi === 0 });
+  }
+  var maxTss = Math.max.apply(null, weeks.map(function(w){ return w.tss; }).concat([1]));
+  if(weeks.some(function(w){ return w.tss > 0; })){
+    html += '<section><div class="sec-head"><h2>週間のがんばり</h2></div><div class="card"><div class="months">' +
+      weeks.map(function(w){
+        return '<div class="month' + (w.now ? " now" : "") + '">' +
+          '<div class="km num">' + (w.tss ? fmtInt(w.tss) : "") + '</div>' +
+          '<div class="bar" style="height:' + Math.max(3, w.tss / maxTss * 96) + 'px;background:#ff5a50"></div>' +
+          '<div class="lab">' + w.label + '</div></div>';
+      }).join("") + '</div>' +
+      '<p class="cap" style="margin:12px 0 0;font-size:12px;color:var(--sub)">数字はその週のがんばりの量（TSS）です。黄色が今週です。週に300を超えるとかなりきつい週です。</p></div></section>';
+  }
   var totalKm = sumKm(state.rides);
   var totalAscent = state.rides.reduce(function(s,r){ return s + (r.a.ascent||0); }, 0);
   var longest = state.rides.reduce(function(m,r){ return Math.max(m, r.a.distance||0); }, 0);
@@ -850,6 +936,79 @@ function openDetail(id){
   showView("detail");
   window.scrollTo(0, 0);
 }
+
+/* ---------- 詳細ダッシュボード用ヘルパー ---------- */
+var PZ_LABELS = ["ゆっくり", "ほどほど", "しっかり", "きつい", "かなりきつい", "全力", "スプリント"];
+var PZ_COLORS = ["#7fd1c8", "#2fbf71", "#9acd32", "#f2c41d", "#f28c1d", "#ff5a50", "#c2185b"];
+var HZ_LABELS = ["ゆっくり", "ほどほど", "しっかり", "きつい", "全力"];
+var HZ_COLORS = ["#7fb8d9", "#2b8fd9", "#7c5cd6", "#e5488c", "#c2185b"];
+function fmtMinSec(sec){
+  if(!sec) return "0分";
+  var m = Math.round(sec / 60);
+  if(m < 60) return m + "分";
+  return Math.floor(m / 60) + "時間" + (m % 60 ? (m % 60) + "分" : "");
+}
+function zoneBarsHTML(zones, labels, colors){
+  var total = zones.reduce(function(x, y){ return x + y; }, 0);
+  if(!total) return "";
+  var bar = '<div class="zonebar">' + zones.map(function(z, i){
+    return z ? '<span style="flex:' + z + ';background:' + colors[i] + '"></span>' : "";
+  }).join("") + '</div>';
+  var rows = zones.map(function(z, i){
+    if(!z) return "";
+    var pct = Math.round(z / total * 100);
+    return '<div class="zonerow"><span class="zdot" style="background:' + colors[i] + '"></span>' +
+      '<span class="zlab">' + labels[i] + '</span>' +
+      '<span class="ztime num">' + fmtMinSec(z) + '</span>' +
+      '<span class="zpct num">' + pct + '%</span></div>';
+  }).join("");
+  return bar + rows;
+}
+function ifWord(v){
+  if(v === null || v === undefined) return null;
+  if(v < 0.75) return "かるい";
+  if(v < 0.85) return "ほどほど";
+  if(v < 0.95) return "しっかり";
+  if(v < 1.05) return "きつい";
+  return "かなりきつい";
+}
+function tssWord(v){
+  if(v === null || v === undefined) return null;
+  if(v < 50) return "かるい";
+  if(v < 100) return "ほどほど";
+  if(v < 200) return "しっかり";
+  if(v < 300) return "きつい";
+  return "かなりきつい";
+}
+function forceSVG(force, maxMag, color, label){
+  /* 12点の力ベクトル: 0°=上、時計回り。接線方向（進む向き）と半径方向（外向き）を合成 */
+  var cx = 60, cy = 60, R = 34;
+  var s = '<svg viewBox="0 0 120 120" class="force-svg" role="img" aria-label="' + label + 'の力の向き">';
+  s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 3"/>';
+  s += '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="var(--sub)"/>';
+  s += '<text x="' + cx + '" y="12" text-anchor="middle" font-size="9" fill="var(--sub)">上</text>';
+  s += '<text x="112" y="' + (cy + 3) + '" text-anchor="middle" font-size="9" fill="var(--sub)">前</text>';
+  s += '<text x="' + cx + '" y="116" text-anchor="middle" font-size="9" fill="var(--sub)">下</text>';
+  s += '<text x="8" y="' + (cy + 3) + '" text-anchor="middle" font-size="9" fill="var(--sub)">後</text>';
+  for(var i = 0; i < 12; i++){
+    var ang = i * 30 * Math.PI / 180;
+    var rx = Math.sin(ang), ry = -Math.cos(ang); /* 半径方向（外向き） */
+    var tx = Math.cos(ang), ty = Math.sin(ang);  /* 接線方向（進む向き） */
+    var t = force.t[i] || 0, r = (force.r[i] || 0) * 8; /* 半径は目盛りが小さいので拡大 */
+    var vx = tx * t + rx * r, vy = ty * t + ry * r;
+    var mag = Math.sqrt(vx * vx + vy * vy);
+    if(mag < 1) continue;
+    var len = Math.min(26, mag / maxMag * 26);
+    var ux = vx / mag, uy = vy / mag;
+    var x1 = cx + rx * R, y1 = cy + ry * R;
+    var x2 = x1 + ux * len, y2 = y1 + uy * len;
+    s += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + color + '" stroke-width="2.4" stroke-linecap="round"/>';
+    s += '<circle cx="' + x2.toFixed(1) + '" cy="' + y2.toFixed(1) + '" r="2.2" fill="' + color + '"/>';
+  }
+  s += '</svg>';
+  return s;
+}
+
 function renderDetail(){
   var root = $("view-detail");
   var r = state.rides.filter(function(x){ return x.id === state.detailId; })[0];
@@ -876,45 +1035,103 @@ function renderDetail(){
       '<div class="scrub">グラフをなぞってみてください</div></div></div></section>';
   }
 
-  /* がんばり＋ペダリング */
-  html += '<section><div class="grid2">';
-  html += '<div class="card mini"><h3>がんばり度</h3>' +
-    (eff ? '<div class="effort">' + [1,2,3,4,5].map(function(i){
+  /* がんばり度 */
+  html += '<section><div class="card mini"><h3>がんばり度</h3>';
+  if(a.np || a.tssVal){
+    html += '<div class="effort">' + [1,2,3,4,5].map(function(i){
+        return '<i class="' + (eff && i <= eff.level ? "on" : "") + '"></i>'; }).join("") + '</div>' +
+      '<p class="cap" style="margin:0 0 8px;font-size:14px"><b style="color:var(--ink)">' +
+      (tssWord(a.tssVal) || (eff ? eff.label : "")) + '</b> ライドでした</p>' +
+      kv("実質の平均パワー（NP）", a.np ? fmtInt(a.np) + " <small>W</small>" : null) +
+      kv("きつさ（IF）", a.ifVal ? fmt1(a.ifVal * 100) / 100 + " <small>（" + ifWord(a.ifVal) + "）</small>" : null) +
+      kv("がんばりの量（TSS）", a.tssVal ? fmtInt(a.tssVal) + " <small>（" + tssWord(a.tssVal) + "）</small>" : null) +
+      kv("平均パワー", a.avgPower ? fmtInt(a.avgPower) + " <small>W</small>" : null) +
+      kv("最大パワー", a.maxPower ? fmtInt(a.maxPower) + " <small>W</small>" : null) +
+      kv("平均ケイデンス", a.avgCad ? fmtInt(a.avgCad) + " <small>rpm（1分間の回転数）</small>" : null) +
+      kv("平均心拍", a.avgHr ? fmtInt(a.avgHr) + " <small>bpm</small>" : null) +
+      '<p class="cap" style="margin:8px 0 0">NPは坂や信号待ちの影響をならした「実質の平均」です。IFはFTP（' + a.ftp + 'W）に対するきつさ、TSSはきつさ×時間の合計です。</p>';
+  } else if(eff){
+    html += '<div class="effort">' + [1,2,3,4,5].map(function(i){
         return '<i class="' + (i <= eff.level ? "on" : "") + '"></i>'; }).join("") + '</div>' +
-      '<p class="cap" style="margin:0;font-size:14px"><b style="color:var(--ink)">' + eff.label + '</b> ペースでした' +
-      (a.avgPower ? '（平均 ' + fmtInt(a.avgPower) + ' W）' : '') + '</p>'
-    : '<p class="cap">パワーも速度も記録されていませんでした。</p>') +
-    '<div style="margin-top:10px">' +
-    kv("平均パワー", a.avgPower ? fmtInt(a.avgPower) + " <small>W</small>" : null) +
-    kv("最大パワー", a.maxPower ? fmtInt(a.maxPower) + " <small>W</small>" : null) +
-    kv("平均ケイデンス", a.avgCad ? fmtInt(a.avgCad) + " <small>rpm（1分間の回転数）</small>" : null) +
-    kv("平均心拍", a.avgHr ? fmtInt(a.avgHr) + " <small>bpm</small>" : null) +
-    '</div></div>';
-  if(a.avgBalR !== null && a.avgBalR !== undefined){
-    var right = Math.round(a.avgBalR), left = 100 - right;
-    html += '<div class="card mini"><h3>左右のバランス</h3>' +
-      '<p class="cap">ペダルを踏む力の左右の割合です。50：50に近いほど均等です。</p>' +
-      '<div class="balbar"><span class="l" style="flex:' + left + '">左 ' + left + '%</span>' +
-      '<span class="r" style="flex:' + right + '">右 ' + right + '%</span></div>' +
-      (a.avgEffAny ? kv("ペダリング効率", fmt1(a.avgEffAny) + " <small>%</small>") : "") +
-      (a.avgEffL || a.avgEffR ? kv("効率（左／右）", fmt1(a.avgEffL) + "％ ／ " + fmt1(a.avgEffR) + "％") : "") +
-      '</div>';
+      '<p class="cap" style="margin:0;font-size:14px"><b style="color:var(--ink)">' + eff.label + '</b> ペースでした</p>';
   } else {
-    html += '<div class="card mini"><h3>そのほかの記録</h3>' +
-      kv("消費カロリー", a.calories ? fmtInt(a.calories) + " <small>kcal</small>" : null) +
-      kv("平均気温", (a.avgTemp !== null && a.avgTemp !== undefined) ? fmt1(a.avgTemp) + " <small>℃</small>" : null) +
-      kv("休憩を入れた時間", fmtDur(a.elapsed)) +
-      '</div>';
+    html += '<p class="cap">パワーも速度も記録されていませんでした。</p>';
   }
   html += '</div></section>';
+
+  /* 力の配分 */
+  if(a.powerZones || a.hrZones){
+    html += '<section><div class="grid2">';
+    if(a.powerZones){
+      html += '<div class="card mini"><h3>パワーの配分</h3>' +
+        '<p class="cap">どの強さでどれくらい走ったかです（FTP ' + a.ftp + 'W 基準）。</p>' +
+        zoneBarsHTML(a.powerZones, PZ_LABELS, PZ_COLORS) + '</div>';
+    }
+    if(a.hrZones){
+      html += '<div class="card mini"><h3>心拍の配分</h3>' +
+        '<p class="cap">心臓のきつさの配分です（最大心拍基準）。</p>' +
+        zoneBarsHTML(a.hrZones, HZ_LABELS, HZ_COLORS) + '</div>';
+    }
+    html += '</div></section>';
+  }
+
+  /* ベストパワー */
+  if(a.bestPower && a.bestPower.length){
+    var bpMax = Math.max.apply(null, a.bestPower.map(function(b){ return b.watts; }).concat([1]));
+    html += '<section><div class="card mini"><h3>ベストパワー</h3>' +
+      '<p class="cap">その時間だけ出し続けられた一番大きなパワーです。</p>' +
+      a.bestPower.map(function(b){
+        return '<div class="mmp"><span class="mlab">' + b.label + '</span>' +
+          '<span class="mbar"><i style="width:' + Math.max(2, b.watts / bpMax * 100) + '%"></i></span>' +
+          '<span class="mval num">' + fmtInt(b.watts) + ' W</span></div>';
+      }).join("") + '</div></section>';
+  }
+
+  /* ペダリング */
+  if((a.avgBalR !== null && a.avgBalR !== undefined) || a.forceL || a.forceR || a.avgEffL || a.avgEffR){
+    html += '<section><div class="card mini"><h3>ペダリング</h3>';
+    if(a.avgBalR !== null && a.avgBalR !== undefined){
+      var right = Math.round(a.avgBalR), left = 100 - right;
+      html += '<p class="cap">ペダルを踏む力の左右の割合です。50：50に近いほど均等です。</p>' +
+        '<div class="balbar"><span class="l" style="flex:' + left + '">左 ' + left + '%</span>' +
+        '<span class="r" style="flex:' + right + '">右 ' + right + '%</span></div>';
+    }
+    if(a.avgEffL || a.avgEffR){
+      html += '<p class="cap" style="margin-top:12px">ペダリング効率は、踏んだ力のうち「進む向き」に使えた割合です。高いほど無駄が少ない踏み方です。</p>';
+      if(a.avgEffL) html += '<div class="effrow"><span class="elab">左</span><span class="ebar"><i style="width:' + Math.min(100, a.avgEffL) + '%;background:#2b8fd9"></i></span><span class="eval num">' + fmt1(a.avgEffL) + '%</span></div>';
+      if(a.avgEffR) html += '<div class="effrow"><span class="elab">右</span><span class="ebar"><i style="width:' + Math.min(100, a.avgEffR) + '%;background:#ff5a50"></i></span><span class="eval num">' + fmt1(a.avgEffR) + '%</span></div>';
+    }
+    if(a.forceL || a.forceR){
+      var maxMag = 1;
+      [a.forceL, a.forceR].forEach(function(f){
+        if(!f) return;
+        for(var i = 0; i < 12; i++){
+          var m = Math.sqrt((f.t[i]||0)*(f.t[i]||0) + Math.pow((f.r[i]||0)*8, 2));
+          if(m > maxMag) maxMag = m;
+        }
+      });
+      html += '<p class="cap" style="margin-top:12px">力の向きです。円はペダルの回転（上が12時、前が3時）で、矢印が長く「進む向き」を向くほど効率のよい踏み方です。</p>' +
+        '<div class="force-wrap">' +
+        (a.forceL ? '<div class="force-side">' + forceSVG(a.forceL, maxMag, "#2b8fd9", "左") + '<div class="force-lab">左</div></div>' : "") +
+        (a.forceR ? '<div class="force-side">' + forceSVG(a.forceR, maxMag, "#ff5a50", "右") + '<div class="force-lab">右</div></div>' : "") +
+        '</div>';
+      if(!a.forceL && a.forceR) html += '<p class="cap">左の力は記録されていませんでした（左センサーの電池や接続を確認してみてください）。</p>';
+      if(a.forceL && !a.forceR) html += '<p class="cap">右の力は記録されていませんでした（右センサーの電池や接続を確認してみてください）。</p>';
+    }
+    html += '</div></section>';
+  }
 
   /* 推移グラフ */
   var metrics = [
     { key: "speed", label: "速さ", unit: "km/h", color: "#f2a81d", dec: 1, conv: function(v){ return v * 3.6; } },
     { key: "power", label: "パワー", unit: "W", color: "#ff5a50", dec: 0, conv: null },
     { key: "hr", label: "心拍", unit: "bpm", color: "#e5488c", dec: 0, conv: null },
-    { key: "cad", label: "ケイデンス", unit: "rpm", color: "#2b8fd9", dec: 0, conv: null }
-  ].filter(function(mt){ return recs.some(function(x){ return isNum(x[mt.key]); }); });
+    { key: "cad", label: "ケイデンス", unit: "rpm", color: "#2b8fd9", dec: 0, conv: null },
+    { key: "eff", label: "ペダリング効率", unit: "%", color: "#2fbf71", dec: 0, conv: null }
+  ].filter(function(mt){
+    if(mt.key === "eff") return !!(a.effLSeries || a.effRSeries || a.effAnySeries);
+    return recs.some(function(x){ return isNum(x[mt.key]); });
+  });
   if(metrics.length){
     if(!metrics.some(function(mt){ return mt.key === state.chartMetric; })) state.chartMetric = metrics[0].key;
     html += '<section><div class="card mini"><h3>走っている間の変化</h3>' +
@@ -979,7 +1196,14 @@ function renderDetail(){
   function drawMetric(){
     var box = $("metricChart"); if(!box) return;
     var mt = metrics.filter(function(x){ return x.key === state.chartMetric; })[0];
-    var series = bucketSeries(recs, mt.key, mt.conv);
+    var series;
+    if(mt.key === "eff"){
+      var srcSeries = a.effAnySeries || a.effRSeries || a.effLSeries;
+      var effRecs = recs.map(function(r, i){ return { t: r.t, dist: r.dist, lat: r.lat, lon: r.lon, eff: srcSeries ? srcSeries[i] : null }; });
+      series = bucketSeries(effRecs, "eff", null);
+    } else {
+      series = bucketSeries(recs, mt.key, mt.conv);
+    }
     box.innerHTML = chartSVG(series, mt.color, false, mt.unit, mt.dec) +
       '<div class="scrub">グラフをなぞってみてください</div>';
     wireChart(box, series, moveMarker);
@@ -1034,6 +1258,12 @@ function renderSettings(){
     '<div class="field"><label for="folderInput">読み込むフォルダ</label>' +
       '<input id="folderInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(cfg.folder) + '">' +
       '<div class="hint">DriveのフォルダURLをそのまま貼っても大丈夫です。初期値は「ライドログ」フォルダです。</div></div>' +
+    '<div class="field"><label for="ftpInput">FTP（W）</label>' +
+      '<input id="ftpInput" type="number" inputmode="numeric" min="1" value="' + cfg.ftp + '">' +
+      '<div class="hint">1時間出し続けられるパワーの目安です。CA600の設定値（63W）を初期値にしています。がんばり度やパワーの配分の基準になります。</div></div>' +
+    '<div class="field"><label for="maxHrInput">最大心拍（bpm）</label>' +
+      '<input id="maxHrInput" type="number" inputmode="numeric" min="1" value="' + cfg.maxHr + '">' +
+      '<div class="hint">心拍の配分の基準です。CA600の設定値（190）を初期値にしています。</div></div>' +
     '<button type="button" class="btn btn-main btn-block" id="saveCfg">保存して読み込む</button>' +
     '<div class="notice" style="margin-top:16px">クライアントIDは初期値として入っているので、端末が変わっても貼り直しは不要です。Googleログインだけ、各端末で1回ずつ行ってください。</div>' +
   '</div></section>' +
@@ -1065,7 +1295,9 @@ function renderSettings(){
     var cid = $("cidInput").value.trim();
     var folder = extractFolderId($("folderInput").value) || DEFAULT_FOLDER;
     if(!cid){ toast("クライアントIDを入れてください"); return; }
-    writeConfig({ cid: cid, folder: folder });
+    var ftp = parseInt($("ftpInput").value, 10), maxHr = parseInt($("maxHrInput").value, 10);
+    writeConfig({ cid: cid, folder: folder, ftp: ftp > 0 ? ftp : 63, maxHr: maxHr > 0 ? maxHr : 190 });
+    state.rides = state.rides.map(function(r){ return { id: r.id, name: r.name, parsed: r.parsed, a: analyzeRide(r.parsed) }; });
     state.token = null;
     toast("保存しました。Driveから読み込みます");
     showView("home");
