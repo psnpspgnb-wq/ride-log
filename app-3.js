@@ -23,6 +23,7 @@
     /* GetDeviceInfo(0x1001)とOpenSession(0x1002)は仕様上トランザクションID 0を使う。
        セッション開始後の操作は1から振る。 */
     send: function(code, params){
+      var self = this;
       var len = 12 + params.length * 4;
       var pkt = new DataView(new ArrayBuffer(len));
       var txnId = (code === 0x1001 || code === 0x1002) ? 0 : ++this.txn;
@@ -33,13 +34,31 @@
       params.forEach(function(p, i){ pkt.setUint32(12 + i * 4, p >>> 0, true); });
       this.curTxn = txnId;
       return this.device.transferOut(this.epOut, pkt.buffer).then(function(r){
-        if(r.status !== "ok") throw new Error("USB送信エラー");
+        if(r.status !== "ok") throw new Error("USB送信エラー（" + r.status + "）");
+      }).catch(function(err){
+        slog("送信エラー、詰まりを解除して再試行: " + (err && err.message ? err.message : err));
+        return self.device.clearHalt("out", self.epOut).catch(function(){}).then(function(){
+          return self.device.transferOut(self.epOut, pkt.buffer);
+        }).then(function(r){
+          if(r.status !== "ok") throw new Error("USB送信エラー（" + r.status + "）");
+        });
       });
     },
-    readChunk: function(){
+    readChunk: function(retry){
+      var self = this;
       return this.device.transferIn(this.epIn, 262144).then(function(r){
-        if(r.status !== "ok") throw new Error("USB受信エラー");
+        if(r.status === "stall" && !retry){
+          slog("受信の詰まりを解除して再試行");
+          return self.device.clearHalt("in", self.epIn).catch(function(){}).then(function(){ return self.readChunk(true); });
+        }
+        if(r.status !== "ok") throw new Error("USB受信エラー（" + r.status + "）");
         return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+      }).catch(function(err){
+        if(!retry){
+          slog("受信エラー、詰まりを解除して再試行: " + (err && err.message ? err.message : err));
+          return self.device.clearHalt("in", self.epIn).catch(function(){}).then(function(){ return self.readChunk(true); });
+        }
+        throw err;
       });
     },
     /* コンテナを1つ読む。データ長が0xFFFFFFFF（ストリーミング）の場合は、
@@ -166,6 +185,9 @@
         function tryClaim(n){
           return device.claimInterface(iface.num).then(function(){
             slog("通信口を開きました");
+            return device.clearHalt("in", self.epIn).catch(function(){}).then(function(){
+              return device.clearHalt("out", self.epOut).catch(function(){});
+            });
           }).catch(function(err){
             slog("開けませんでした（" + n + "回目）: " + (err && err.message ? err.message : err));
             if(n >= 3) throw new Error("CA600を開けませんでした。ファイルアプリを閉じて、CA600を抜き差ししてからもう一度試してください");
@@ -384,7 +406,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v9");
+    slog("USB同期の版: v10");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
