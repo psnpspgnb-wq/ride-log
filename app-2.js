@@ -406,41 +406,56 @@ function setProgress(done, total){
 }
 
 /* ---------- Google Drive ---------- */
-var tokenClient = null;
-function ensureTokenClient(cid, cb){
-  if(!window.google || !google.accounts || !google.accounts.oauth2){
-    cb(new Error("Googleのログイン部品がまだ読み込めていません。少し待ってからもう一度押してください。"));
-    return;
-  }
-  tokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: cid,
-    scope: "https://www.googleapis.com/auth/drive.readonly",
-    callback: function(resp){
-      if(resp && resp.access_token){ state.token = resp.access_token; cb(null); }
-      else cb(new Error("ログインが完了しませんでした"));
-    },
-    error_callback: function(err){
-      cb(new Error("ログインできませんでした（" + (err && err.type ? err.type : "不明") + "）"));
-    }
+/* iPhoneのホーム画面アプリではポップアップ式ログインが壊れるため、
+   ページ遷移（リダイレクト）式でトークンを受け取る */
+var TOKEN_KEY = "raidorogu-token";
+function redirectUri(){ return location.origin + location.pathname; }
+function storedToken(){
+  try{
+    var t = JSON.parse(localStorage.getItem(TOKEN_KEY) || "null");
+    if(t && t.token && t.exp > Date.now() + 60000) return t.token;
+  }catch(e){}
+  return "";
+}
+function saveToken(token, expiresIn){
+  try{ localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: token, exp: Date.now() + (parseInt(expiresIn, 10) || 3600) * 1000 })); }catch(e){}
+}
+function handleAuthReturn(){
+  var h = location.hash.replace(/^#/, "");
+  if(!h) return false;
+  var params = {};
+  h.split("&").forEach(function(pair){
+    var i = pair.indexOf("="); if(i < 0) return;
+    try{ params[pair.slice(0,i)] = decodeURIComponent(pair.slice(i+1)); }catch(e){ params[pair.slice(0,i)] = pair.slice(i+1); }
   });
-  cb(null, true);
+  if(params.access_token){
+    saveToken(params.access_token, params.expires_in);
+    state.token = params.access_token;
+    var cfg = readConfig();
+    history.replaceState(null, "", redirectUri());
+    if(cfg.cid) writeConfig(cfg);
+    return true;
+  }
+  if(params.error){
+    history.replaceState(null, "", redirectUri());
+    if(params.error !== "interaction_required" && params.error !== "login_required"){
+      setSync("err", "ログインできませんでした（" + params.error + "）", "もう一度");
+    }
+    return true;
+  }
+  return false;
 }
 function requestToken(cid, silent, done){
-  ensureTokenClient(cid, function(err, ready){
-    if(err){ done(err); return; }
-    var orig = tokenClient.callback, origErr = tokenClient.error_callback;
-    tokenClient.callback = function(resp){
-      tokenClient.callback = orig; tokenClient.error_callback = origErr;
-      if(resp && resp.access_token){ state.token = resp.access_token; done(null); }
-      else done(new Error("ログインが完了しませんでした"));
-    };
-    tokenClient.error_callback = function(e){
-      tokenClient.callback = orig; tokenClient.error_callback = origErr;
-      done(new Error(silent ? "自動ログインできませんでした" : "ログインできませんでした"));
-    };
-    try{ tokenClient.requestAccessToken({ prompt: silent ? "" : "consent" }); }
-    catch(e){ done(e); }
-  });
+  var t = storedToken();
+  if(t){ state.token = t; done(null); return; }
+  if(silent){ done(new Error("自動ログインできませんでした")); return; }
+  var url = "https://accounts.google.com/o/oauth2/v2/auth" +
+    "?client_id=" + encodeURIComponent(cid) +
+    "&redirect_uri=" + encodeURIComponent(redirectUri()) +
+    "&response_type=token" +
+    "&scope=" + encodeURIComponent("https://www.googleapis.com/auth/drive.readonly") +
+    "&prompt=consent";
+  location.href = url;
 }
 function driveFetch(url){
   return fetch(url, { headers: { Authorization: "Bearer " + state.token } }).then(function(r){
@@ -1008,6 +1023,7 @@ function renderSettings(){
     '<li>「APIとサービス」→「OAuth同意画面」で、User Typeは「外部」、アプリ名と自分のメールアドレスを入れて保存します。テストユーザーに自分のGoogleアカウントを追加してください。あわせて「データアクセス（スコープ）」で <b>drive.readonly</b>（Google Driveの読み取り専用）を追加してください。</li>' +
     '<li>「認証情報」→「認証情報を作成」→「OAuthクライアントID」→ 種類は「ウェブアプリケーション」。</li>' +
     '<li>「承認済みのJavaScript生成元」に、下のアドレスを追加します。<br><code>' + esc(origin) + '</code></li>' +
+    '<li>「承認済みのリダイレクトURI」に、下のアドレスを追加します。<br><code>' + esc(origin + location.pathname) + '</code></li>' +
     '<li>作成すると表示される<b>クライアントID</b>をコピーして、下の欄に貼ってください。</li>' +
   '</ol></div>' +
   '<div class="card" style="margin-top:12px">' +
@@ -1090,14 +1106,11 @@ document.addEventListener("DOMContentLoaded", function(){
     loadFiles(ev.target.files);
     ev.target.value = "";
   });
+  var cameBack = handleAuthReturn();
   renderAll();
   /* 設定済みなら、開いた瞬間にDriveから自動読み込み */
   if(readConfig().cid){
-    var tries = 0;
-    (function waitGis(){
-      if(window.google && google.accounts && google.accounts.oauth2){ loadFromDrive(true); return; }
-      if(++tries < 40) setTimeout(waitGis, 250);
-      else setSync("", "タップするとDriveから自動で読み込みます", "読み込む");
-    })();
+    if(cameBack || storedToken()) loadFromDrive(true);
+    else setSync("", "タップするとDriveから自動で読み込みます", "読み込む");
   }
 });
