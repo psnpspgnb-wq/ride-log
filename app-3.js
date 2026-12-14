@@ -474,7 +474,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v17（全期間まとめ・重複除去）");
+    slog("USB同期の版: v18（月別折れ線・タブバー1列化）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
