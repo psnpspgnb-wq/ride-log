@@ -199,3 +199,19 @@ nav.tabs button.on{color:var(--teal)}
 .force-side{text-align:center}
 .force-svg{width:150px;height:150px}
 .force-lab{font-weight:700;font-size:13px;margin-top:2px}
+
+/* v17 summary */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 14px}
+.tile{background:var(--card,#fff);border:1px solid var(--line,#e5e0d5);border-radius:12px;padding:10px 4px;text-align:center}
+.tile b{display:block;font-size:16px}
+.tile span{font-size:11px;color:var(--sub)}
+.sum-h{font-size:14px;margin:16px 0 6px}
+.yrow{display:flex;align-items:center;gap:8px;font-size:12px;margin:4px 0}
+.yrow .y{width:38px;color:var(--sub);font-weight:700}
+.yrow .bar{flex:1;background:var(--line,#eee7d8);border-radius:5px;height:13px;position:relative}
+.yrow .fill{position:absolute;left:0;top:0;bottom:0;background:#2f9e6e;border-radius:5px}
+.yrow .v{width:120px;text-align:right}
+.miles{display:flex;flex-wrap:wrap;gap:6px}
+.mile{background:var(--card,#fff);border:1px solid var(--line,#e5e0d5);border-radius:10px;padding:5px 9px;font-size:12px;font-weight:700;text-align:center}
+.mile small{color:var(--sub);font-weight:400}
+.sum-note{font-size:12px;color:var(--sub);line-height:1.6;margin-top:10px}
