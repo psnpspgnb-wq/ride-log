@@ -1001,6 +1001,48 @@ function medianOf(arr){
   if(!v.length) return null;
   return v.length % 2 ? v[(v.length-1)/2] : (v[v.length/2-1]+v[v.length/2])/2;
 }
+
+/* 月別距離の折れ線（年ごとに比較） */
+var MONTH_COLORS = ["#8a94a6","#e08a3c","#3c8ae0","#2f9e6e","#b45fd0","#e04c6a","#35b5ac"];
+var monthChartOff = {};
+function monthlyChartHTML(years, ykeys){
+  var W = 640, H = 300, padL = 44, padR = 10, padT = 12, padB = 30;
+  var iw = W - padL - padR, ih = H - padT - padB;
+  var series = ykeys.map(function(y, yi){
+    var months = new Array(12).fill(0);
+    years[y].forEach(function(r){ months[new Date(r.a.startT).getMonth()] += (r.a.distance||0)/1000; });
+    return { year: y, months: months, color: MONTH_COLORS[yi % MONTH_COLORS.length] };
+  });
+  var maxV = 0;
+  series.forEach(function(sr){ sr.months.forEach(function(v){ if(v > maxV) maxV = v; }); });
+  maxV = Math.max(50, Math.ceil(maxV / 50) * 50);
+  function X(m){ return padL + iw * m / 11; }
+  function Y(v){ return padT + ih - ih * v / maxV; }
+  var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="月別距離の折れ線グラフ">';
+  for(var g = 0; g <= maxV; g += 50){
+    svg += '<line x1="' + padL + '" y1="' + Y(g) + '" x2="' + (W-padR) + '" y2="' + Y(g) + '" stroke="var(--line,#ddd)" stroke-width="1" opacity="0.55"/>' +
+           '<text x="' + (padL-6) + '" y="' + (Y(g)+4) + '" text-anchor="end" font-size="11" fill="var(--sub,#888)">' + g + '</text>';
+  }
+  for(var m = 0; m < 12; m++){
+    svg += '<text x="' + X(m) + '" y="' + (H-8) + '" text-anchor="middle" font-size="11" fill="var(--sub,#888)">' + (m+1) + '月</text>';
+  }
+  series.forEach(function(sr){
+    if(monthChartOff[sr.year]) return;
+    var isCur = sr.year === ykeys[ykeys.length-1];
+    var pts = sr.months.map(function(v, m){ return X(m).toFixed(1) + "," + Y(v).toFixed(1); }).join(" ");
+    svg += '<polyline points="' + pts + '" fill="none" stroke="' + sr.color + '" stroke-width="' + (isCur ? 3.5 : 2) + '" stroke-linejoin="round" stroke-linecap="round" opacity="' + (isCur ? 1 : 0.75) + '"/>';
+    sr.months.forEach(function(v, m){
+      if(v > 0) svg += '<circle cx="' + X(m).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="' + (isCur ? 3.4 : 2.4) + '" fill="' + sr.color + '"><title>' + sr.year + '年' + (m+1) + '月 ' + fmt1(v) + 'km</title></circle>';
+    });
+  });
+  svg += '</svg>';
+  var legend = '<div class="mlegend">' + series.map(function(sr){
+    return '<button type="button" data-year="' + sr.year + '"' + (monthChartOff[sr.year] ? ' class="off"' : '') +
+      '><span class="dot" style="background:' + sr.color + '"></span>' + sr.year + '年</button>';
+  }).join("") + '</div>';
+  return '<div class="mchart">' + svg + legend + '<p class="sum-note">年のボタンをタップすると表示・非表示を切り替えられます。点に触れるとその月の距離が出ます。</p></div>';
+}
+
 function renderSummary(){
   var root = $("view-summary");
   if(!state.rides.length){ root.innerHTML = emptyHTML(); wireEmpty(root); return; }
@@ -1011,7 +1053,7 @@ function renderSummary(){
   var totalAsc = rides.reduce(function(s,r){ return s + (r.a.ascent||0); },0);
   var html = '<section><div class="sec-head"><h2>全期間のまとめ</h2></div>';
   html += '<div class="tiles">' +
-    '<div class="tile"><b>' + fmt1(totalKm) + '<small> km</small></b><span>総距離</span></div>' +
+    '<div class="tile"><b>' + totalKm.toLocaleString("ja-JP",{minimumFractionDigits:1,maximumFractionDigits:1}) + '<small> km</small></b><span>総距離</span></div>' +
     '<div class="tile"><b>' + fmt1(totalH) + '<small> 時間</small></b><span>走行時間</span></div>' +
     '<div class="tile"><b>' + fmtInt(totalAsc) + '<small> m</small></b><span>獲得標高</span></div>' +
     '<div class="tile"><b>' + rides.length + '<small> 回</small></b><span>ライド</span></div></div>';
@@ -1020,6 +1062,7 @@ function renderSummary(){
   rides.forEach(function(r){ var y = new Date(r.a.startT).getFullYear(); (years[y] = years[y] || []).push(r); });
   var ykeys = Object.keys(years).sort();
   var maxKm = Math.max.apply(null, ykeys.map(function(y){ return sumKm(years[y]); }));
+  html += '<h3 class="sum-h">月ごとの距離（年別）</h3>' + monthlyChartHTML(years, ykeys);
   html += '<h3 class="sum-h">年ごとの距離</h3>';
   ykeys.forEach(function(y){
     var km = sumKm(years[y]);
@@ -1087,6 +1130,13 @@ function renderSummary(){
   html += '<p class="sum-note">2025年10月以降は左ペダリングセンサーが記録できていないため、パワーとNPは右脚のみ（およそ半分）です。年ごとの比較ではその点に注意してください。</p>';
   html += '</section>';
   root.innerHTML = html;
+  Array.prototype.forEach.call(root.querySelectorAll(".mlegend button"), function(b){
+    b.addEventListener("click", function(){
+      var y = b.getAttribute("data-year");
+      monthChartOff[y] = !monthChartOff[y];
+      renderSummary();
+    });
+  });
 }
 
 /* ---------- カレンダー ---------- */
