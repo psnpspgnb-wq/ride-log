@@ -182,6 +182,22 @@
       return out.some(function (v) { return v !== null; }) ? out : null;
     }
 
+
+    /* 最高速度は「3秒平均の最大」で数える。1秒だけ跳ねる値
+       （GPS/速度センサーの瞬間的な誤差）を最高速度にしないため。
+       グラフも同じ平滑化系列を使うので、数字とグラフが一致する */
+    function smoothedSpeedSeries(recs) {
+      var idx = [];
+      recs.forEach(function (r, i) { if (isNum(r.speed)) idx.push(i); });
+      var out = new Array(recs.length).fill(null);
+      for (var k = 0; k < idx.length; k++) {
+        var sum = 0, cnt = 0;
+        for (var j = Math.max(0, k - 2); j <= k; j++) { sum += recs[idx[j]].speed; cnt++; }
+        out[idx[k]] = sum / cnt;
+      }
+      return out;
+    }
+
     function analyzeRide(parsed) {
       var recs = parsed.records;
       var session = parsed.session || {};
@@ -315,7 +331,12 @@
         forceL: forceL, forceR: forceR,
         distance: distance,
         avgSpeed: isNum(session[14]) ? session[14] : (distance && timerTime ? distance / timerTime : null),
-        maxSpeed: isNum(session[15]) ? session[15] : maxOf(recs, 'speed'),
+        maxSpeed: (function () {
+          var sm = smoothedSpeedSeries(recs).filter(isNum);
+          if (sm.length) return Math.max.apply(null, sm);
+          return isNum(session[15]) ? session[15] : maxOf(recs, 'speed');
+        })(),
+        maxSpeedRaw: Math.max(isNum(session[15]) ? session[15] : 0, maxOf(recs, 'speed') || 0) || null,
         avgPower: avgPower,
         maxPower: (isNum(session[21]) && session[21] < 2000) ? session[21] : maxOf(recs, 'power'),
         np: np, p1: p1, bestPower: best,
@@ -505,7 +526,7 @@ function extractFolderId(text){
 
 /* ---------- 端末内キャッシュ（IndexedDB） ----------
    開いた瞬間に前回のデータを表示し、Driveは差分（新規・変更）だけ読み込む。 */
-var CACHE_DB = "raidorogu-cache", CACHE_VER = 3; /* v17: パワー異常値の除外を反映するため全件再解析 */
+var CACHE_DB = "raidorogu-cache", CACHE_VER = 4; /* v17: パワー異常値の除外を反映するため全件再解析 */
 function idbOpen(){
   return new Promise(function(res, rej){
     if(!window.indexedDB){ rej(new Error("no idb")); return; }
@@ -1199,6 +1220,19 @@ function renderCalendar(){
 }
 
 /* ---------- チャート ---------- */
+function bucketSeriesMax(recs, key, conv){
+  var pts = recs.filter(function(r){ return isNum(r.dist) && isNum(r[key]); });
+  if(pts.length < 2) return null;
+  var maxD = pts[pts.length - 1].dist, N = 160, out = [];
+  for(var i = 0; i < N; i++){
+    var lo = maxD * i / N, hi = maxD * (i + 1) / N;
+    var seg = pts.filter(function(r){ return r.dist >= lo && r.dist < hi; });
+    if(!seg.length){ out.push(null); continue; }
+    var v = Math.max.apply(null, seg.map(function(r){ return r[key]; }));
+    out.push({ x: (lo + hi) / 2000, v: conv ? conv(v) : v });
+  }
+  return out;
+}
 function bucketSeries(recs, key, conv){
   var pts = recs.filter(function(r){ return isNum(r.dist) && isNum(r[key]); });
   if(pts.length < 2) return null;
@@ -1372,7 +1406,10 @@ function renderDetail(){
   html += '<div class="bigstats">' +
     bstat("#0d6e69", "走った距離", fmtKm(a.distance), "km", "") +
     bstat("#2b8fd9", "走った時間", fmtDur(a.timerTime), "", "休憩をのぞいた時間") +
-    bstat("#f2a81d", "平均の速さ", fmt1(a.avgSpeed ? a.avgSpeed * 3.6 : null), "km/h", "最高 " + fmt1(a.maxSpeed ? a.maxSpeed * 3.6 : null) + " km/h") +
+    bstat("#f2a81d", "平均の速さ", fmt1(a.avgSpeed ? a.avgSpeed * 3.6 : null), "km/h",
+        "最高 " + fmt1(a.maxSpeed ? a.maxSpeed * 3.6 : null) + " km/h" +
+        ((a.maxSpeedRaw && a.maxSpeed && (a.maxSpeedRaw - a.maxSpeed) * 3.6 >= 5)
+          ? "（瞬間最大 " + fmt1(a.maxSpeedRaw * 3.6) + " は1秒の跳ねのため除く）" : "")) +
     bstat("#7c5cd6", "のぼった高さ", fmtInt(a.ascent), "m", "坂を全部あわせた高さ") +
     '</div>';
 
@@ -1563,6 +1600,10 @@ function renderDetail(){
         return { t: r.t, dist: r.dist, lat: r.lat, lon: r.lon, eff: v };
       });
       series = bucketSeries(effRecs, "eff", null);
+    } else if (mt.key === "speed") {
+      var sm = smoothedSpeedSeries(recs);
+      var smRecs = recs.map(function (r, i) { return { t: r.t, dist: r.dist, lat: r.lat, lon: r.lon, speed: sm[i] }; });
+      series = bucketSeriesMax(smRecs, "speed", mt.conv);
     } else {
       series = bucketSeries(recs, mt.key, mt.conv);
     }
