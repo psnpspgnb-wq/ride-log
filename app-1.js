@@ -286,7 +286,7 @@
           cad: (typeof f[4] === 'number') ? f[4] : null,
           dist: (typeof f[5] === 'number') ? f[5] : null,
           speed: (typeof f[73] === 'number') ? f[73] : ((typeof f[6] === 'number') ? f[6] : null),
-          power: (typeof f[7] === 'number') ? f[7] : null,
+          power: (typeof f[7] === 'number' && f[7] < 2000) ? f[7] : null, /* 2000W以上はセンサー異常値（65534等）として除外 */
           temp: (typeof f[13] === 'number') ? f[13] : null,
           leftTE: (typeof f[33] === 'number') ? f[33] : null,
           rightTE: (typeof f[34] === 'number') ? f[34] : null,
