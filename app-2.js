@@ -1316,8 +1316,10 @@ function wireChart(box, series, onScrub){
 var detailMap = null, detailMarker = null;
 function openDetail(id){
   state.detailId = id;
-  renderDetail();
+  /* 先に画面を表示してから描画する。隠れたままだと地図の大きさが
+     0として計算され、fitBoundsが最大ズームになってしまう */
   showView("detail");
+  renderDetail();
   window.scrollTo(0, 0);
 }
 
@@ -1566,8 +1568,20 @@ function renderDetail(){
     L.circleMarker(latlngs[latlngs.length - 1], { radius: 8, color: "#fff", weight: 2.5, fillColor: "#ff5a50", fillOpacity: 1 })
       .addTo(detailMap).bindTooltip("ゴール");
     detailMarker = L.circleMarker(latlngs[0], { radius: 9, color: "#fff", weight: 3, fillColor: "#f2a81d", fillOpacity: 1 }).addTo(detailMap);
+    var userMovedMap = false;
+    mapEl.addEventListener("touchstart", function(){ userMovedMap = true; }, { passive: true });
+    mapEl.addEventListener("mousedown", function(){ userMovedMap = true; });
+    function fitWholeRoute(){
+      if(!detailMap || userMovedMap) return;
+      detailMap.invalidateSize();
+      detailMap.fitBounds(line.getBounds(), { padding: [24, 24] });
+    }
     detailMap.fitBounds(line.getBounds(), { padding: [24, 24] });
-    setTimeout(function(){ if(detailMap) detailMap.invalidateSize(); }, 120);
+    /* レイアウト確定後にもう一度全体表示に合わせる（開いた直後は
+       画面サイズが未確定のことがあるため） */
+    requestAnimationFrame(fitWholeRoute);
+    setTimeout(fitWholeRoute, 200);
+    setTimeout(fitWholeRoute, 700);
   } else {
     mapEl.innerHTML = '<div class="fallback">' + thumbSVG(recs) + '</div>';
   }
