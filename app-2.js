@@ -317,7 +317,7 @@
         avgSpeed: isNum(session[14]) ? session[14] : (distance && timerTime ? distance / timerTime : null),
         maxSpeed: isNum(session[15]) ? session[15] : maxOf(recs, 'speed'),
         avgPower: avgPower,
-        maxPower: isNum(session[21]) ? session[21] : maxOf(recs, 'power'),
+        maxPower: (isNum(session[21]) && session[21] < 2000) ? session[21] : maxOf(recs, 'power'),
         np: np, p1: p1, bestPower: best,
         avgCad: isNum(session[18]) ? session[18] : timeWeightedMean(recs, 'cad'),
         maxCad: isNum(session[19]) ? session[19] : maxOf(recs, 'cad'),
@@ -505,7 +505,7 @@ function extractFolderId(text){
 
 /* ---------- 端末内キャッシュ（IndexedDB） ----------
    開いた瞬間に前回のデータを表示し、Driveは差分（新規・変更）だけ読み込む。 */
-var CACHE_DB = "raidorogu-cache", CACHE_VER = 1;
+var CACHE_DB = "raidorogu-cache", CACHE_VER = 3; /* v17: パワー異常値の除外を反映するため全件再解析 */
 function idbOpen(){
   return new Promise(function(res, rej){
     if(!window.indexedDB){ rej(new Error("no idb")); return; }
@@ -574,12 +574,34 @@ function recomputeFtpFields(ride){
   a.ifVal = (isNum(a.np) && ftp) ? a.np / ftp : null;
   a.tssVal = (a.ifVal !== null && a.timerTime) ? (a.timerTime / 3600) * a.ifVal * a.ifVal * 100 : null;
 }
+
+/* 同じ開始時刻のライドが複数ある場合（Driveに同名・別形式の重複など）は、
+   ペダリング詳細のある版を1本だけ残す */
+function rideScore(r){
+  var sc = 0;
+  if(r.a.forceL || r.a.forceR) sc += 4;
+  if(r.a.avgEffAny !== null && r.a.avgEffAny !== undefined) sc += 2;
+  if(r.a.hasGPS) sc += 1;
+  sc += Math.min(1, ((r.recs ? r.recs.length : 0) / 10000));
+  return sc;
+}
+function dedupeRides(){
+  var byStart = {}, order = [];
+  state.rides.forEach(function(r){
+    var k = String(r.a.startT);
+    if(!(k in byStart)){ byStart[k] = r; order.push(k); }
+    else if(rideScore(r) > rideScore(byStart[k])) byStart[k] = r;
+  });
+  state.rides = order.map(function(k){ return byStart[k]; });
+  state.rides.sort(function(x,y){ return y.a.startT - x.a.startT; });
+}
+
 function loadCacheIntoState(){
   return idbAll().then(function(entries){
     var valid = entries.filter(function(e){ return e && e.ver === CACHE_VER && e.a && e.recs; });
     if(!valid.length) return 0;
     state.rides = valid.map(rideFromEntry);
-    state.rides.sort(function(x, y){ return y.a.startT - x.a.startT; });
+    dedupeRides();
     renderAll();
     return valid.length;
   });
@@ -970,6 +992,101 @@ function renderRides(){
   html += "</section>";
   root.innerHTML = html;
   wireRideCards(root);
+}
+
+
+/* ---------- まとめ（全期間） ---------- */
+function medianOf(arr){
+  var v = arr.filter(function(x){ return x !== null && x !== undefined && isFinite(x); }).sort(function(a,b){ return a-b; });
+  if(!v.length) return null;
+  return v.length % 2 ? v[(v.length-1)/2] : (v[v.length/2-1]+v[v.length/2])/2;
+}
+function renderSummary(){
+  var root = $("view-summary");
+  if(!state.rides.length){ root.innerHTML = emptyHTML(); wireEmpty(root); return; }
+  var rides = state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; });
+  var asc = rides.slice().sort(function(x,y){ return x.a.startT - y.a.startT; });
+  var totalKm = sumKm(rides);
+  var totalH = rides.reduce(function(s,r){ return s + (r.a.timerTime||0); },0)/3600;
+  var totalAsc = rides.reduce(function(s,r){ return s + (r.a.ascent||0); },0);
+  var html = '<section><div class="sec-head"><h2>全期間のまとめ</h2></div>';
+  html += '<div class="tiles">' +
+    '<div class="tile"><b>' + fmt1(totalKm) + '<small> km</small></b><span>総距離</span></div>' +
+    '<div class="tile"><b>' + fmt1(totalH) + '<small> 時間</small></b><span>走行時間</span></div>' +
+    '<div class="tile"><b>' + fmtInt(totalAsc) + '<small> m</small></b><span>獲得標高</span></div>' +
+    '<div class="tile"><b>' + rides.length + '<small> 回</small></b><span>ライド</span></div></div>';
+  /* 年別 */
+  var years = {};
+  rides.forEach(function(r){ var y = new Date(r.a.startT).getFullYear(); (years[y] = years[y] || []).push(r); });
+  var ykeys = Object.keys(years).sort();
+  var maxKm = Math.max.apply(null, ykeys.map(function(y){ return sumKm(years[y]); }));
+  html += '<h3 class="sum-h">年ごとの距離</h3>';
+  ykeys.forEach(function(y){
+    var km = sumKm(years[y]);
+    html += '<div class="yrow"><span class="y">' + y + '</span><span class="bar"><span class="fill" style="width:' +
+      Math.max(2, km/maxKm*100) + '%"></span></span><span class="v num">' + years[y].length + '回・' + fmt1(km) + 'km</span></div>';
+  });
+  /* マイルストーン */
+  var cum = 0, miles = [];
+  asc.forEach(function(r){ cum += (r.a.distance||0)/1000; while(cum >= (miles.length+1)*1000){ miles.push({km:(miles.length+1)*1000, d:new Date(r.a.startT)}); } });
+  if(miles.length){
+    html += '<h3 class="sum-h">累計の節目</h3><div class="miles">' + miles.map(function(m){
+      return '<span class="mile">' + fmtInt(m.km) + 'km<br><small>' + m.d.getFullYear() + '/' + (m.d.getMonth()+1) + '/' + m.d.getDate() + '</small></span>';
+    }).join("") + '</div>';
+  }
+  /* 記録 */
+  function rec(label, r, val){
+    if(!r) return "";
+    var d = new Date(r.a.startT);
+    return '<div class="kv"><span class="k">' + label + '</span><span class="v num">' + val +
+      ' <small>' + d.getFullYear() + '/' + (d.getMonth()+1) + '/' + d.getDate() + '</small></span></div>';
+  }
+  function bestBy(key, filter){
+    var v = rides.filter(function(r){ return r.a[key] !== null && r.a[key] !== undefined && (!filter || filter(r)); });
+    if(!v.length) return null;
+    return v.reduce(function(m,r){ return r.a[key] > m.a[key] ? r : m; });
+  }
+  html += '<h3 class="sum-h">記録</h3>';
+  html += rec("最長ライド", bestBy("distance"), fmtKm(bestBy("distance") ? bestBy("distance").a.distance : null) + " km");
+  html += rec("最大のぼり", bestBy("ascent"), fmtInt(bestBy("ascent") ? bestBy("ascent").a.ascent : null) + " m");
+  html += rec("最長走行時間", bestBy("timerTime"), fmtDur(bestBy("timerTime") ? bestBy("timerTime").a.timerTime : null));
+  html += rec("最速の平均速度（20km以上）", bestBy("avgSpeed", function(r){ return r.a.distance >= 20000; }), fmt1(bestBy("avgSpeed", function(r){ return r.a.distance >= 20000; }) ? bestBy("avgSpeed", function(r){ return r.a.distance >= 20000; }).a.avgSpeed * 3.6 : null) + " km/h");
+  html += rec("最大パワー", bestBy("maxPower"), fmtInt(bestBy("maxPower") ? bestBy("maxPower").a.maxPower : null) + " W");
+  /* 連続週 */
+  var weekSet = {};
+  rides.forEach(function(r){ var d = new Date(r.a.startT); var mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay()+6)%7)); weekSet[mon.getTime()] = true; });
+  var wks = Object.keys(weekSet).map(Number).sort(function(a,b){ return a-b; });
+  var bestStreak = 0, cur = 0;
+  for(var i=0;i<wks.length;i++){ cur = (i && wks[i]-wks[i-1] === 7*86400000) ? cur+1 : 1; if(cur>bestStreak) bestStreak = cur; }
+  html += rec("週連続ライド（最長）", null, "") ;
+  html += '<div class="kv"><span class="k">週連続ライド（最長）</span><span class="v num">' + bestStreak + ' <small>週</small></span></div>';
+  /* 定番コース */
+  var courses = {};
+  rides.forEach(function(r){
+    var bucket = Math.round((r.a.distance/1000)/5)*5;
+    var k = bucket;
+    (courses[k] = courses[k] || []).push(r);
+  });
+  var ckeys = Object.keys(courses).sort(function(a,b){ return courses[b].length - courses[a].length; }).slice(0,5);
+  html += '<h3 class="sum-h">よく走る距離帯</h3>';
+  ckeys.forEach(function(k){
+    var rs = courses[k];
+    var avgSp = medianOf(rs.map(function(r){ return r.a.avgSpeed ? r.a.avgSpeed * 3.6 : null; }));
+    html += '<div class="kv"><span class="k">約' + k + 'kmコース</span><span class="v num">' + rs.length + '回 <small>平均速度 ' + fmt1(avgSp) + ' km/h</small></span></div>';
+  });
+  /* 年ごとの調子 */
+  html += '<h3 class="sum-h">年ごとの調子（中央値）</h3>';
+  html += '<div class="kv"><span class="k"></span><span class="v num"><small>NP / 平均心拍 / 平均速度</small></span></div>';
+  ykeys.forEach(function(y){
+    var rs = years[y];
+    html += '<div class="kv"><span class="k">' + y + '年</span><span class="v num">' +
+      fmtInt(medianOf(rs.map(function(r){ return r.a.np; }))) + ' W / ' +
+      fmtInt(medianOf(rs.map(function(r){ return r.a.avgHr; }))) + ' bpm / ' +
+      fmt1(medianOf(rs.map(function(r){ return r.a.avgSpeed ? r.a.avgSpeed * 3.6 : null; }))) + ' km/h</span></div>';
+  });
+  html += '<p class="sum-note">2025年10月以降は左ペダリングセンサーが記録できていないため、パワーとNPは右脚のみ（およそ半分）です。年ごとの比較ではその点に注意してください。</p>';
+  html += '</section>';
+  root.innerHTML = html;
 }
 
 /* ---------- カレンダー ---------- */
@@ -1522,7 +1639,7 @@ function renderSettings(){
 function showView(view){
   if(view !== "detail") state._prevView = view;
   state.view = view;
-  ["home","rides","calendar","detail","settings"].forEach(function(v){
+  ["home","rides","calendar","summary","detail","settings"].forEach(function(v){
     $("view-" + v).classList.toggle("hidden", v !== view);
   });
   Array.prototype.forEach.call(document.querySelectorAll("nav.tabs button"), function(b){
@@ -1530,11 +1647,14 @@ function showView(view){
       (view === "detail" && b.getAttribute("data-view") === (state._prevView || "home")));
   });
   if(view === "calendar") renderCalendar();
+  if(view === "summary") renderSummary();
   if(view === "settings") renderSettings();
 }
 function renderAll(){
+  dedupeRides();
   renderHero(); renderHome(); renderRides();
   if(state.view === "calendar") renderCalendar();
+  if(state.view === "summary") renderSummary();
   if(state.view === "detail") renderDetail();
 }
 
