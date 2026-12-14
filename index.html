@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 <script>(function(){var img=new Image();img.onload=function(){var c=document.createElement("canvas");c.width=c.height=180;var x=c.getContext("2d");x.drawImage(img,0,0,180,180);var l=document.createElement("link");l.rel="apple-touch-icon";l.href=c.toDataURL("image/png");document.head.appendChild(l);};img.src="icon.svg";})();</script></head>
 <body>
 <header class="hero">
@@ -50,6 +50,7 @@
   <div id="view-home"></div>
   <div id="view-rides" class="hidden"></div>
   <div id="view-calendar" class="hidden"></div>
+  <div id="view-summary" class="hidden"></div>
   <div id="view-detail" class="hidden"></div>
   <div id="view-settings" class="hidden"></div>
 </main>
@@ -59,6 +60,7 @@
     <button type="button" data-view="home" class="on"><span class="ic">⌂</span>ホーム</button>
     <button type="button" data-view="rides"><span class="ic">☰</span>ライド</button>
     <button type="button" data-view="calendar"><span class="ic">▦</span>カレンダー</button>
+    <button type="button" data-view="summary"><span class="ic">★</span>まとめ</button>
     <button type="button" data-view="settings"><span class="ic">⚙</span>設定</button>
   </div>
 </nav>
@@ -67,9 +69,9 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app-1.js?v=16"></script>
-    <script src="app-2.js?v=16"></script>
-    <script src="app-4.js?v=16"></script>
-    <script src="app-3.js?v=16"></script>
+<script src="app-1.js?v=17"></script>
+    <script src="app-2.js?v=17"></script>
+    <script src="app-4.js?v=17"></script>
+    <script src="app-3.js?v=17"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").then((r)=>{r.update().catch(()=>{});}).catch(()=>{});});let swReloaded=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(swReloaded)return;swReloaded=true;try{if(sessionStorage.getItem("rl-sw-reloaded"))return;sessionStorage.setItem("rl-sw-reloaded","1");}catch(e){}location.reload();});}</script></body>
 </html>
