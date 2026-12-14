@@ -474,7 +474,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v19（タブバー表示の保証）");
+    slog("USB同期の版: v20（最高速度の平滑化）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
