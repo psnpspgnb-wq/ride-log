@@ -1,5 +1,5 @@
-const CACHE = "ride-log-v21";
-const ASSETS = ["./", "index.html", "style.css?v=21", "app-1.js?v=21", "app-2.js?v=21", "app-3.js?v=21", "app-4.js?v=21", "manifest.webmanifest", "icon.svg"];
+const CACHE = "ride-log-v22";
+const ASSETS = ["./", "index.html", "style.css?v=22", "app-1.js?v=22", "app-2.js?v=22", "app-3.js?v=22", "app-4.js?v=22", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
@@ -8,7 +8,10 @@ self.addEventListener("activate", (e) => {
 });
 /* 画面とプログラムは「ネット優先」: オンラインなら常に最新を取り、
    オフラインのときだけキャッシュで開く。これで古い版が残らない。
-   アイコン等の変わらないものはキャッシュ優先のまま。 */
+   アイコン等の変わらないものはキャッシュ優先のまま。
+   ただし、サイトが404等を返した場合は「成功」として扱わず、
+   キャッシュで開く（リポジトリ非公開化でサイトが消えても、
+   保存済みのアプリとGoogleログインの戻り先が生き続けるように）。 */
 function isCode(url, request) {
   if (request.mode === "navigate") return true;
   return /\.(?:html|js|css)$/.test(url.pathname);
@@ -19,16 +22,22 @@ function isRuntimeCacheable(url) {
   return url.hostname === "unpkg.com" || url.hostname === "cdnjs.cloudflare.com" ||
     url.hostname === "tile.openstreetmap.org";
 }
+function cacheIfOk(request, res) {
+  if (res && res.ok) {
+    const copy = res.clone();
+    caches.open(CACHE).then((c) => c.put(request, copy));
+  }
+  return res;
+}
+function fromCache(request) {
+  return caches.match(request, { ignoreSearch: true }).then((hit) => hit || caches.match("index.html"));
+}
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) {
     if (e.request.method === "GET" && isRuntimeCacheable(url)) {
       e.respondWith(
-        caches.open(CACHE).then((c) => c.match(e.request)).then((hit) => hit || fetch(e.request).then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-          return res;
-        }))
+        caches.open(CACHE).then((c) => c.match(e.request)).then((hit) => hit || fetch(e.request).then((res) => cacheIfOk(e.request, res)))
       );
     }
     return;
@@ -37,18 +46,15 @@ self.addEventListener("fetch", (e) => {
   if (isCode(url, e.request)) {
     e.respondWith(
       fetch(e.request).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
-        return res;
-      }).catch(() => caches.match(e.request).then((hit) => hit || caches.match("index.html")))
+        if (res.ok) return cacheIfOk(e.request, res);
+        /* サイトが消えた（404等）場合はキャッシュで開く。
+           Googleログインの戻り（#access_token付き）もここで受け止める */
+        return fromCache(e.request).then((hit) => hit || res);
+      }).catch(() => fromCache(e.request))
     );
     return;
   }
   e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
-      return res;
-    }).catch(() => caches.match("index.html")))
+    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => cacheIfOk(e.request, res)).catch(() => caches.match("index.html")))
   );
 });

@@ -695,7 +695,7 @@ function handleAuthReturn(){
   if(params.error){
     history.replaceState(null, "", redirectUri());
     if(params.error === "access_denied"){
-      setSync("err", "このGoogleアカウントではログインが許可されませんでした。別のアカウントで使う場合は、設定で自分のクライアントIDを作成して設定してください", "設定する");
+      setSync("err", "このGoogleアカウントではログインが許可されませんでした。アプリを共有した人からテストユーザー登録を受けた場合は、登録済みか確認してもらってください。登録がない場合は、設定で自分のクライアントIDを作成してください", "設定する");
     } else if(params.error !== "interaction_required" && params.error !== "login_required"){
       setSync("err", "ログインできませんでした（" + params.error + "）", "もう一度");
     }
@@ -719,7 +719,7 @@ function driveFetch(url){
   return fetch(url, { headers: { Authorization: "Bearer " + state.token } }).then(function(r){
     if(!r.ok){
       if(r.status === 404 || r.status === 403){
-        throw new Error("フォルダが見つからないか、アクセスできません。別のGoogleアカウントを使う場合は、設定で自分のDriveフォルダとクライアントIDを設定してください");
+        throw new Error("フォルダが見つからないか、アクセスできません。設定で、自分のDriveフォルダが指定されているか確認してください");
       }
       throw new Error("Driveへの接続でエラー（" + r.status + "）");
     }
@@ -1683,7 +1683,7 @@ function renderSettings(){
       '<div class="hint">心拍の配分の基準です。CA600の設定値（190）を初期値にしています。</div></div>' +
     '<button type="button" class="btn btn-main btn-block" id="saveCfg">保存して読み込む</button>' +
     '<div class="notice" style="margin-top:16px">クライアントIDは初期値として入っているので、端末が変わっても貼り直しは不要です。Googleログインだけ、各端末で1回ずつ行ってください。</div>' +
-    '<div class="notice" style="margin-top:12px">初期値のクライアントIDとフォルダは、このアプリの所有者のものです。別のGoogleアカウントで使う場合は、上の手順で自分のクライアントIDを作成し、自分のDriveフォルダを設定してください。詳しくはリポジトリのREADMEを見てください。</div>' +
+    '<div class="notice" style="margin-top:12px">初期値のクライアントIDとフォルダは、このアプリの所有者のものです。所有者から「テストユーザーに登録した」と連絡があった場合は、クライアントIDは初期値のままで大丈夫です。読み込むフォルダだけ、自分のDriveフォルダに変えてください。登録がない場合は、上の手順で自分のクライアントIDを作成し、自分のDriveフォルダを設定してください。詳しくはリポジトリの使い方ガイド（GUIDE.md）を見てください。</div>' +
   '</div></section>' +
 
   '<section><div class="sec-head"><h2>3. 「未確認アプリ」の警告が出たら</h2></div>' +

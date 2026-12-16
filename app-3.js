@@ -474,7 +474,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v21（地図を全体表示で開く）");
+    slog("USB同期の版: v22（テストユーザー共有と非公開化に備えたキャッシュ動作）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
