@@ -5,6 +5,8 @@ SHIMANO CONNECT Lab（2027年3月31日終了）の代わりとして作りまし
 
 公開版: https://psnpspgnb-wq.github.io/ride-log/
 
+初めて使う人向けの手順は [使い方ガイド](GUIDE.md) にまとめています。
+
 ## できること
 
 - Google DriveのフォルダにあるFITファイルを自動で読み込み、ホーム・ライド一覧・カレンダー・詳細を表示
