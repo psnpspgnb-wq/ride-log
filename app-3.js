@@ -10,10 +10,18 @@
       logEl.textContent += msg + "\n";
       logEl.scrollTop = logEl.scrollHeight;
     }
+    var pcLog = document.getElementById("pcUsbLog");
+    if(pcLog){
+      pcLog.style.display = "block";
+      pcLog.textContent += msg + "\n";
+      pcLog.scrollTop = pcLog.scrollHeight;
+    }
   }
   function setUsbStatus(msg, kind){
     var el = document.getElementById("usbStatus");
     if(el){ el.textContent = msg; el.className = "usb-status" + (kind ? " " + kind : ""); }
+    var pcEl = document.getElementById("pcStatus");
+    if(pcEl){ pcEl.textContent = msg; pcEl.className = "usb-status" + (kind ? " " + kind : ""); }
   }
 
   /* ---------- MTP ---------- */
@@ -435,7 +443,9 @@
       });
     }).catch(function(err){
       slog("エラー: " + (err && err.message ? err.message : err));
-      setUsbStatus("同期できませんでした：" + (err && err.message ? err.message : "不明なエラー"), "err");
+      var winHint = /Windows/.test(navigator.userAgent || "") && !(err && err.auth)
+        ? " Windows標準ドライバでは直接接続できない場合があります。PCモードの「フォルダから取り込む」を使ってください。" : "";
+      setUsbStatus("同期できませんでした：" + (err && err.message ? err.message : "不明なエラー") + winHint, "err");
       if(err && err.auth){
         /* 再ログインへ。戻ってきたら、つながっているCA600で自動で再開する */
         setTimeout(function(){ requestToken(cfg.cid, false, function(){}); }, 1200);
@@ -474,7 +484,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v22（テストユーザー共有と非公開化に備えたキャッシュ動作）");
+    slog("USB同期の版: v23（PCモード追加）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
@@ -483,6 +493,17 @@
       if(storedToken()) ensureTokenThenSync(devices[0]);
     }).catch(function(){});
   }
+
+  /* PCモード（app-5.js）からも同じ同期を使えるように公開する */
+  window.Ca600Usb = {
+    connect: function(){
+      return navigator.usb.requestDevice({ filters: [{}] }).then(function(device){
+        slog("機器: " + (device.productName || "?") + " / " + (device.manufacturerName || "?") + " VID=" + device.vendorId.toString(16) + " PID=" + device.productId.toString(16) + " class=" + device.deviceClass);
+        ensureTokenThenSync(device);
+      });
+    },
+    sync: ensureTokenThenSync
+  };
 
   document.addEventListener("DOMContentLoaded", initUsb);
 })();

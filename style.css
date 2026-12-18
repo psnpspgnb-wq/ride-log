@@ -225,3 +225,9 @@ nav.tabs button.on{color:var(--teal)}
 .mlegend button .dot{width:9px;height:9px;border-radius:50%}
 .mlegend button.off{opacity:.35}
 .tiles .tile b{white-space:nowrap;font-size:clamp(12px,4vw,16px)}
+
+/* PCモード（v23） */
+.pc-grid{display:grid;gap:14px}
+@media(min-width:900px){.pc-grid{grid-template-columns:1fr 1fr;align-items:start}}
+.dropzone{border:2px dashed var(--line,#e5e0d5);border-radius:12px;padding:18px;text-align:center;font-size:14px;line-height:1.7}
+.dropzone.over{border-color:var(--accent,#0d6e69);background:rgba(13,110,105,.06)}

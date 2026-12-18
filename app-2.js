@@ -1709,6 +1709,10 @@ function renderSettings(){
   '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">読み込んだライドはこの端末に保存され、次回からは開いた瞬間に表示されます。Driveの確認は、新しいファイルと変わったファイルだけを読み込む差分方式です。表示がおかしいときは、下のボタンで保存データを消して読み直してください（Driveのファイルは消えません）。</p>' +
   '<button type="button" class="btn btn-sub btn-block" id="clearCache">保存データを消して読み直す</button></div></section>' +
 
+  '<section><div class="sec-head"><h2>パソコンから取り込む（PCモード）</h2></div>' +
+  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">パソコンのChrome/Edgeで開くと、CA600をUSBでつないで最新ログをFITに変換し、Driveへ保存できます（Macは直接接続、Windowsはフォルダ経由が標準ドライバのまま使えます）。取り込んだライドはiPhoneでもそのまま見られます。</p>' +
+  '<button type="button" class="btn btn-sub btn-block" id="openPcMode">PCモードを開く</button></div></section>' +
+
   '<section><div class="sec-head"><h2>ファイルから直接読む</h2></div>' +
   '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">Driveを使わなくても、FITファイルを直接選んで表示できます（複数選択OK）。</p>' +
   '<button type="button" class="btn btn-sub btn-block" id="pickFiles">FITファイルを選ぶ</button></div></section>';
@@ -1726,6 +1730,7 @@ function renderSettings(){
     loadFromDrive(false);
   });
   $("pickFiles").addEventListener("click", function(){ $("fileInput").click(); });
+  $("openPcMode").addEventListener("click", function(){ showView("pc"); window.scrollTo(0, 0); });
   $("clearCache").addEventListener("click", function(){
     idbAll().then(function(entries){
       var chain = Promise.resolve();
@@ -1744,7 +1749,7 @@ function renderSettings(){
 function showView(view){
   if(view !== "detail") state._prevView = view;
   state.view = view;
-  ["home","rides","calendar","summary","detail","settings"].forEach(function(v){
+  ["home","rides","calendar","summary","detail","settings","pc"].forEach(function(v){
     $("view-" + v).classList.toggle("hidden", v !== view);
   });
   Array.prototype.forEach.call(document.querySelectorAll("nav.tabs button"), function(b){
@@ -1754,6 +1759,7 @@ function showView(view){
   if(view === "calendar") renderCalendar();
   if(view === "summary") renderSummary();
   if(view === "settings") renderSettings();
+  if(view === "pc" && typeof renderPcMode === "function") renderPcMode();
 }
 function renderAll(){
   dedupeRides();
