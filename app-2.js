@@ -436,7 +436,15 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false };
+var APP_VERSION = "v25";
+var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
+/* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
+function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
+function excludedCount(){ return state.rides.length - realRides().length; }
+function rideCountText(){
+  var ex = excludedCount();
+  return realRides().length + "本を表示中" + (ex ? "（テスト記録" + ex + "件を除く）" : "");
+}
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
@@ -620,12 +628,14 @@ function dedupeRides(){
 function loadCacheIntoState(){
   return idbAll().then(function(entries){
     var valid = entries.filter(function(e){ return e && e.ver === CACHE_VER && e.a && e.recs; });
-    if(!valid.length) return 0;
+    state._ready = true;
+    if(!valid.length){ renderAll(); return 0; }
     state.rides = valid.map(rideFromEntry);
     dedupeRides();
     renderAll();
+    setSync("ok", rideCountText(), "Driveから更新");
     return valid.length;
-  });
+  }).catch(function(){ state._ready = true; renderAll(); return 0; });
 }
 
 /* ---------- ライド取り込み ---------- */
@@ -769,7 +779,7 @@ function loadFromDrive(silent){
         if(!toFetch.length){
           state.loading = false;
           var now0 = new Date();
-          setSync("ok", state.rides.length + "本を表示中（" +
+          setSync("ok", rideCountText() + "（" +
             now0.getHours() + ":" + ("0"+now0.getMinutes()).slice(-2) + " 確認・新しいライドはありません）", "更新");
           renderAll();
           return;
@@ -792,7 +802,7 @@ function loadFromDrive(silent){
         return chain.then(function(){
           state.loading = false;
           var now = new Date();
-          setSync("ok", state.rides.length + "本を表示中（" +
+          setSync("ok", rideCountText() + "（" +
             now.getHours() + ":" + ("0"+now.getMinutes()).slice(-2) + " 更新・差分 " + added + " 本）" +
             (failed ? "／読めなかったファイル " + failed + "件" : ""), "更新");
           renderAll();
@@ -836,14 +846,14 @@ function loadFiles(fileList){
   });
   chain.then(function(){
     toast(added ? added + "本のライドを読み込みました" : (failed ? "FITファイルとして読めませんでした" : "すでに読み込み済みです"));
-    if(state.rides.length) setSync("ok", state.rides.length + "本のライドを表示中", "Driveから更新");
+    if(state.rides.length) setSync("ok", rideCountText(), "Driveから更新");
   });
 }
 
 /* ---------- 集計 ---------- */
 function sumKm(rides){ return rides.reduce(function(s,r){ return s + (r.a.distance||0); }, 0) / 1000; }
 function ridesInMonth(y, m){
-  return state.rides.filter(function(r){
+  return realRides().filter(function(r){
     var d = new Date(r.a.startT);
     return d.getFullYear() === y && d.getMonth() === m;
   });
@@ -860,7 +870,7 @@ function effortOf(a){
 }
 function thumbSVG(recs){
   var pts = recs.filter(function(r){ return isNum(r.lat) && isNum(r.lon); });
-  if(pts.length < 2) return '<svg viewBox="0 0 100 100"><text x="50" y="55" text-anchor="middle" font-size="11" fill="#8aa79f">GPSなし</text></svg>';
+  if(pts.length < 2) return '<svg viewBox="0 0 100 100" aria-hidden="true"><text x="50" y="55" text-anchor="middle" font-size="11" fill="#8aa79f">GPSなし</text></svg>';
   var step = Math.max(1, Math.floor(pts.length / 220));
   var sel = pts.filter(function(_, i){ return i % step === 0; });
   var lats = sel.map(function(r){ return r.lat; }), lons = sel.map(function(r){ return r.lon; });
@@ -890,7 +900,7 @@ function rideCardHTML(r, isLatest){
         '<span>平均 <b class="num">' + fmt1(a.avgSpeed ? a.avgSpeed * 3.6 : null) + ' km/h</b></span>' +
         '<span>のぼり <b class="num">' + fmtInt(a.ascent) + ' m</b></span>' +
       '</span>' +
-    '</span><span class="chev">›</span></button>';
+    '</span><span class="chev" aria-hidden="true">›</span></button>';
 }
 function wireRideCards(root){
   Array.prototype.forEach.call(root.querySelectorAll("[data-ride]"), function(el){
@@ -919,24 +929,42 @@ function renderHero(){
   var now = new Date();
   $("heroDate").textContent = now.getFullYear() + "年" + (now.getMonth()+1) + "月" + now.getDate() +
     "日（" + DOW[now.getDay()] + "）";
-  var thisMonth = ridesInMonth(now.getFullYear(), now.getMonth());
-  var yearRides = state.rides.filter(function(r){ return new Date(r.a.startT).getFullYear() === now.getFullYear(); });
+  var reals = realRides();
+  var thisMonth = reals.filter(function(r){ var d = new Date(r.a.startT); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); });
+  var yearRides = reals.filter(function(r){ return new Date(r.a.startT).getFullYear() === now.getFullYear(); });
   var monthKm = sumKm(thisMonth);
-  var last = state.rides[0];
+  var last = reals[0];
   var daysAgo = last ? Math.floor((now - new Date(last.a.startT).setHours(0,0,0,0)) / 86400000) : null;
+  if(!state._ready){
+    $("heroStats").innerHTML =
+      '<div class="hstat"><div class="lab">今月の走行距離</div><div class="val num">—</div><div class="sub">読み込み中</div></div>' +
+      '<div class="hstat"><div class="lab">今年の合計</div><div class="val num">—</div><div class="sub">読み込み中</div></div>' +
+      '<div class="hstat"><div class="lab">前回のライド</div><div class="val num">—</div><div class="sub">読み込み中</div></div>';
+    return;
+  }
   $("heroStats").innerHTML =
-    '<div class="hstat"><div class="lab">今月の走行距離</div>' +
+    '<button type="button" class="hstat" id="heroMonth"><div class="lab">今月の走行距離</div>' +
       '<div class="val num">' + fmt1(monthKm) + '<small> km</small></div>' +
-      '<div class="sub">' + thisMonth.length + '回のライド</div></div>' +
-    '<div class="hstat"><div class="lab">今年の合計</div>' +
+      '<div class="sub">' + thisMonth.length + '回のライド</div></button>' +
+    '<button type="button" class="hstat" id="heroYear"><div class="lab">今年の合計</div>' +
       '<div class="val num">' + fmtInt(sumKm(yearRides)) + '<small> km</small></div>' +
-      '<div class="sub">' + yearRides.length + '回</div></div>' +
-    '<div class="hstat"><div class="lab">前回のライド</div>' +
+      '<div class="sub">' + yearRides.length + '回</div></button>' +
+    '<button type="button" class="hstat" id="heroLast"><div class="lab">前回のライド</div>' +
       '<div class="val num">' + (last ? fmtKm(last.a.distance) : "—") + '<small> km</small></div>' +
-      '<div class="sub">' + (last ? (daysAgo === 0 ? "今日" : daysAgo + "日前") : "まだありません") + '</div></div>';
+      '<div class="sub">' + (last ? (daysAgo === 0 ? "今日" : daysAgo + "日前") : "まだありません") + '</div></button>';
+  $("heroMonth").addEventListener("click", function(){
+    var n = new Date(); state.calCursor = { y: n.getFullYear(), m: n.getMonth() };
+    showView("calendar"); window.scrollTo(0, 0);
+  });
+  $("heroYear").addEventListener("click", function(){ showView("summary"); window.scrollTo(0, 0); });
+  $("heroLast").addEventListener("click", function(){ if(last) openDetail(last.id); });
 }
 function renderHome(){
   var root = $("view-home");
+  if(!state._ready){
+    root.innerHTML = '<section><div class="card empty"><h2>読み込み中…</h2><p>保存済みのライドを読み込んでいます。</p></div></section>';
+    return;
+  }
   if(!state.rides.length){ root.innerHTML = emptyHTML(); wireEmpty(root); return; }
   var now = new Date(), months = [];
   for(var i = 5; i >= 0; i--){
@@ -947,7 +975,7 @@ function renderHome(){
   var html = "";
   html += '<section><div class="sec-head"><h2>最近のライド</h2>' +
     '<button type="button" class="more" id="toRides">すべて見る ›</button></div>' +
-    state.rides.slice(0, 3).map(function(r, i){ return rideCardHTML(r, i === 0); }).join("") + '</section>';
+    state.rides.slice(0, 3).map(function(r){ return rideCardHTML(r, r === realRides()[0]); }).join("") + '</section>';
   html += '<section><div class="sec-head"><h2>月ごとの距離</h2></div><div class="card"><div class="months">' +
     months.map(function(m){
       return '<div class="month' + (m.now ? " now" : "") + '">' +
@@ -963,56 +991,96 @@ function renderHome(){
   for(var wi = 7; wi >= 0; wi--){
     var wStart = new Date(monday.getTime() - wi * 7 * 86400000);
     var wEnd = new Date(wStart.getTime() + 7 * 86400000);
-    var tss = state.rides.filter(function(r){
+    var tss = realRides().filter(function(r){
       var t = r.a.startT; return t >= wStart.getTime() && t < wEnd.getTime();
     }).reduce(function(sm, r){ return sm + (r.a.tssVal || 0); }, 0);
     weeks.push({ label: (wStart.getMonth()+1) + "/" + wStart.getDate(), tss: tss, now: wi === 0 });
   }
   var maxTss = Math.max.apply(null, weeks.map(function(w){ return w.tss; }).concat([1]));
   if(weeks.some(function(w){ return w.tss > 0; })){
-    html += '<section><div class="sec-head"><h2>週間のがんばり</h2></div><div class="card"><div class="months">' +
+    html += '<section><div class="sec-head"><h2>週間のがんばり</h2></div><div class="card"><div class="months tss">' +
       weeks.map(function(w){
         return '<div class="month' + (w.now ? " now" : "") + '">' +
           '<div class="km num">' + (w.tss ? fmtInt(w.tss) : "") + '</div>' +
-          '<div class="bar" style="height:' + Math.max(3, w.tss / maxTss * 96) + 'px;background:#ff5a50"></div>' +
+          '<div class="bar" style="height:' + Math.max(3, w.tss / maxTss * 96) + 'px"></div>' +
           '<div class="lab">' + w.label + '</div></div>';
       }).join("") + '</div>' +
       '<p class="cap" style="margin:12px 0 0;font-size:12px;color:var(--sub)">数字はその週のがんばりの量（TSS）です。黄色が今週です。週に300を超えるとかなりきつい週です。</p></div></section>';
   }
-  var totalKm = sumKm(state.rides);
-  var totalAscent = state.rides.reduce(function(s,r){ return s + (r.a.ascent||0); }, 0);
-  var longest = state.rides.reduce(function(m,r){ return Math.max(m, r.a.distance||0); }, 0);
-  html += '<section><div class="sec-head"><h2>これまでの記録</h2></div><div class="card">' +
-    '<div class="kv"><span class="k">ライドの回数</span><span class="v num">' + state.rides.length + ' <small>回</small></span></div>' +
+  /* 全期間の合計は「まとめ」に一本化（ホームと数字が分かれないように） */
+  var realsH = realRides();
+  var totalKm = sumKm(realsH);
+  html += '<section><div class="sec-head"><h2>これまでの記録</h2>' +
+    '<button type="button" class="more" id="toSummary">まとめで見る ›</button></div><div class="card">' +
+    '<div class="kv"><span class="k">ライドの回数</span><span class="v num">' + realsH.length + ' <small>回</small></span></div>' +
     '<div class="kv"><span class="k">合計距離</span><span class="v num">' + fmt1(totalKm) + ' <small>km</small></span></div>' +
-    '<div class="kv"><span class="k">いちばん長く走った日</span><span class="v num">' + fmtKm(longest) + ' <small>km</small></span></div>' +
-    '<div class="kv"><span class="k">のぼった高さの合計</span><span class="v num">' + fmtInt(totalAscent) + ' <small>m</small></span></div>' +
     '</div></section>';
   root.innerHTML = html;
   wireRideCards(root);
-  $("toRides").addEventListener("click", function(){ showView("rides"); });
+  $("toRides").addEventListener("click", function(){ showView("rides"); window.scrollTo(0, 0); });
+  var ts = $("toSummary");
+  if(ts) ts.addEventListener("click", function(){ showView("summary"); window.scrollTo(0, 0); });
 }
 
 /* ---------- ライド一覧 ---------- */
 function renderRides(){
   var root = $("view-rides");
-  if(!state.rides.length){ root.innerHTML = emptyHTML(); wireEmpty(root); return; }
-  var html = "", lastKey = "";
-  state.rides.forEach(function(r, i){
+  if(!state.rides.length){ root.innerHTML = emptyHTML(); wireEmpty(root); state._ridesDirty = false; return; }
+  var shown = Math.min(state.ridesShown || 30, state.rides.length);
+  /* 年月ジャンプの選択肢 */
+  var monthKeys = [], seen = {};
+  state.rides.forEach(function(r){
+    var d = new Date(r.a.startT), k = d.getFullYear() + "-" + d.getMonth();
+    if(!seen[k]){ seen[k] = true; monthKeys.push({ k: k, label: d.getFullYear() + "年" + (d.getMonth()+1) + "月" }); }
+  });
+  var html = '<div class="jumpbar"><label for="ridesJump">年月へ移動</label>' +
+    '<select id="ridesJump"><option value="">選んでください</option>' +
+    monthKeys.map(function(mk){ return '<option value="' + mk.k + '">' + mk.label + '</option>'; }).join("") +
+    '</select></div>';
+  var lastKey = "";
+  for(var i = 0; i < shown; i++){
+    var r = state.rides[i];
     var d = new Date(r.a.startT), key = d.getFullYear() + "年" + (d.getMonth()+1) + "月";
+    var mid = "m-" + d.getFullYear() + "-" + d.getMonth();
     if(key !== lastKey){
       if(lastKey) html += "</section>";
-      var mRides = ridesInMonth(d.getFullYear(), d.getMonth());
-      html += '<section><div class="sec-head"><h2>' + key + '</h2>' +
+      var mRides = realRides().filter(function(x){ var xd = new Date(x.a.startT); return xd.getFullYear() === d.getFullYear() && xd.getMonth() === d.getMonth(); });
+      html += '<section id="' + mid + '"><div class="sec-head"><h2>' + key + '</h2>' +
         '<span style="font-size:13px;color:var(--sub);font-weight:700" class="num">' +
         mRides.length + '回 ・ ' + fmt1(sumKm(mRides)) + ' km</span></div>';
       lastKey = key;
     }
-    html += rideCardHTML(r, i === 0);
-  });
+    html += rideCardHTML(r, r === realRides()[0]);
+  }
   html += "</section>";
+  if(shown < state.rides.length){
+    html += '<section><button type="button" class="btn btn-sub btn-block" id="ridesMore">もっと見る（残り' + (state.rides.length - shown) + '件）</button></section>';
+  }
   root.innerHTML = html;
+  state._ridesDirty = false;
   wireRideCards(root);
+  var more = $("ridesMore");
+  if(more) more.addEventListener("click", function(){
+    state.ridesShown = shown + 30;
+    renderRides();
+    var btn = $("ridesMore");
+    if(btn) btn.focus({ preventScroll: true });
+  });
+  var jump = $("ridesJump");
+  if(jump) jump.addEventListener("change", function(){
+    if(!jump.value) return;
+    var parts = jump.value.split("-").map(Number);
+    /* 対象月まで描画を広げてから移動する */
+    var idx = 0;
+    state.rides.forEach(function(r, ri){
+      var d = new Date(r.a.startT);
+      if(d.getFullYear() === parts[0] && d.getMonth() === parts[1] && ri + 1 > idx) idx = ri + 1;
+    });
+    if(idx > state.ridesShown) state.ridesShown = idx;
+    renderRides();
+    var el = $("m-" + parts[0] + "-" + parts[1]);
+    if(el) el.scrollIntoView({ block: "start" });
+  });
 }
 
 
@@ -1027,7 +1095,7 @@ function medianOf(arr){
 var MONTH_COLORS = ["#8a94a6","#e08a3c","#3c8ae0","#2f9e6e","#b45fd0","#e04c6a","#35b5ac"];
 var monthChartOff = {};
 function monthlyChartHTML(years, ykeys){
-  var W = 640, H = 300, padL = 44, padR = 10, padT = 12, padB = 30;
+  var W = 640, H = 320, padL = 52, padR = 14, padT = 14, padB = 38;
   var iw = W - padL - padR, ih = H - padT - padB;
   var series = ykeys.map(function(y, yi){
     var months = new Array(12).fill(0);
@@ -1041,27 +1109,32 @@ function monthlyChartHTML(years, ykeys){
   function Y(v){ return padT + ih - ih * v / maxV; }
   var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="月別距離の折れ線グラフ">';
   for(var g = 0; g <= maxV; g += 50){
-    svg += '<line x1="' + padL + '" y1="' + Y(g) + '" x2="' + (W-padR) + '" y2="' + Y(g) + '" stroke="var(--line,#ddd)" stroke-width="1" opacity="0.55"/>' +
-           '<text x="' + (padL-6) + '" y="' + (Y(g)+4) + '" text-anchor="end" font-size="11" fill="var(--sub,#888)">' + g + '</text>';
+    svg += '<line x1="' + padL + '" y1="' + Y(g) + '" x2="' + (W-padR) + '" y2="' + Y(g) + '" style="stroke:var(--line)" stroke-width="1" opacity="0.7"/>' +
+           '<text x="' + (padL-8) + '" y="' + (Y(g)+7) + '" text-anchor="end" font-size="20" style="fill:var(--sub)">' + g + '</text>';
   }
   for(var m = 0; m < 12; m++){
-    svg += '<text x="' + X(m) + '" y="' + (H-8) + '" text-anchor="middle" font-size="11" fill="var(--sub,#888)">' + (m+1) + '月</text>';
+    svg += '<text x="' + X(m) + '" y="' + (H-10) + '" text-anchor="middle" font-size="20" style="fill:var(--sub)">' + (m+1) + '月</text>';
   }
   series.forEach(function(sr){
     if(monthChartOff[sr.year]) return;
     var isCur = sr.year === ykeys[ykeys.length-1];
     var pts = sr.months.map(function(v, m){ return X(m).toFixed(1) + "," + Y(v).toFixed(1); }).join(" ");
-    svg += '<polyline points="' + pts + '" fill="none" stroke="' + sr.color + '" stroke-width="' + (isCur ? 3.5 : 2) + '" stroke-linejoin="round" stroke-linecap="round" opacity="' + (isCur ? 1 : 0.75) + '"/>';
+    svg += '<polyline points="' + pts + '" fill="none" stroke="' + sr.color + '" stroke-width="' + (isCur ? 4 : 2.5) + '" stroke-linejoin="round" stroke-linecap="round" opacity="' + (isCur ? 1 : 0.8) + '"/>';
     sr.months.forEach(function(v, m){
-      if(v > 0) svg += '<circle cx="' + X(m).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="' + (isCur ? 3.4 : 2.4) + '" fill="' + sr.color + '"><title>' + sr.year + '年' + (m+1) + '月 ' + fmt1(v) + 'km</title></circle>';
+      if(v > 0){
+        svg += '<circle cx="' + X(m).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="' + (isCur ? 5.5 : 4.5) + '" fill="' + sr.color + '"/>' +
+          '<circle class="mhit" cx="' + X(m).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="17" fill="transparent" data-mread="' + sr.year + '年' + (m+1) + '月 ' + fmt1(v) + 'km"><title>' + sr.year + '年' + (m+1) + '月 ' + fmt1(v) + 'km</title></circle>';
+      }
     });
   });
   svg += '</svg>';
   var legend = '<div class="mlegend">' + series.map(function(sr){
-    return '<button type="button" data-year="' + sr.year + '"' + (monthChartOff[sr.year] ? ' class="off"' : '') +
+    var off = !!monthChartOff[sr.year];
+    return '<button type="button" data-year="' + sr.year + '" aria-pressed="' + (off ? "false" : "true") + '"' + (off ? ' class="off"' : '') +
       '><span class="dot" style="background:' + sr.color + '"></span>' + sr.year + '年</button>';
   }).join("") + '</div>';
-  return '<div class="mchart">' + svg + legend + '<p class="sum-note">年のボタンをタップすると表示・非表示を切り替えられます。点に触れるとその月の距離が出ます。</p></div>';
+  return '<div class="mchart">' + svg + '<div class="mread" id="mread" aria-live="polite">点をタップすると、その月の距離が出ます</div>' + legend +
+    '<p class="sum-note">年のボタンで表示・非表示を切り替えられます。</p></div>';
 }
 
 function renderSummary(){
@@ -1116,6 +1189,11 @@ function renderSummary(){
   html += rec("最長走行時間", bestBy("timerTime"), fmtDur(bestBy("timerTime") ? bestBy("timerTime").a.timerTime : null));
   html += rec("最速の平均速度（20km以上）", bestBy("avgSpeed", function(r){ return r.a.distance >= 20000; }), fmt1(bestBy("avgSpeed", function(r){ return r.a.distance >= 20000; }) ? bestBy("avgSpeed", function(r){ return r.a.distance >= 20000; }).a.avgSpeed * 3.6 : null) + " km/h");
   html += rec("最大パワー", bestBy("maxPower"), fmtInt(bestBy("maxPower") ? bestBy("maxPower").a.maxPower : null) + " W");
+  var f1 = rides.filter(function(r){ return r.a.fastest1km; });
+  if(f1.length){
+    var f1best = f1.reduce(function(m, r){ return r.a.fastest1km < m.a.fastest1km ? r : m; });
+    html += rec("最速1km", f1best, fmtMinSec(f1best.a.fastest1km) + " <small>(" + fmt1(3600 / f1best.a.fastest1km) + " km/h)</small>");
+  }
   /* 連続週 */
   var weekSet = {};
   rides.forEach(function(r){ var d = new Date(r.a.startT); var mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay()+6)%7)); weekSet[mon.getTime()] = true; });
@@ -1140,6 +1218,13 @@ function renderSummary(){
   });
   /* 年ごとの調子 */
   html += '<h3 class="sum-h">年ごとの調子（中央値）</h3>';
+  var oneSidedRides = rides.filter(function(r){ return r.a.oneSided; });
+  if(oneSidedRides.length){
+    var firstOne = oneSidedRides.slice().sort(function(x, y){ return x.a.startT - y.a.startT; })[0];
+    var fd = new Date(firstOne.a.startT);
+    html += '<p class="sum-note">片脚だけ記録されたライドが' + oneSidedRides.length + '本あります（最初の該当：' +
+      fd.getFullYear() + '年' + (fd.getMonth()+1) + '月）。そのライドのパワーとNPは片脚分（およそ半分）なので、年ごとの比較ではこの点に注意してください。</p>';
+  }
   html += '<div class="kv"><span class="k"></span><span class="v num"><small>NP / 平均心拍 / 平均速度</small></span></div>';
   ykeys.forEach(function(y){
     var rs = years[y];
@@ -1148,7 +1233,7 @@ function renderSummary(){
       fmtInt(medianOf(rs.map(function(r){ return r.a.avgHr; }))) + ' bpm / ' +
       fmt1(medianOf(rs.map(function(r){ return r.a.avgSpeed ? r.a.avgSpeed * 3.6 : null; }))) + ' km/h</span></div>';
   });
-  html += '<p class="sum-note">2025年10月以降は左ペダリングセンサーが記録できていないため、パワーとNPは右脚のみ（およそ半分）です。年ごとの比較ではその点に注意してください。</p>';
+  html += '<p class="sum-note">1km未満のテスト記録は集計から除いています。</p>';
   html += '</section>';
   root.innerHTML = html;
   Array.prototype.forEach.call(root.querySelectorAll(".mlegend button"), function(b){
@@ -1156,6 +1241,12 @@ function renderSummary(){
       var y = b.getAttribute("data-year");
       monthChartOff[y] = !monthChartOff[y];
       renderSummary();
+    });
+  });
+  Array.prototype.forEach.call(root.querySelectorAll(".mhit"), function(c){
+    c.addEventListener("click", function(){
+      var rd = $("mread");
+      if(rd) rd.textContent = c.getAttribute("data-mread");
     });
   });
 }
@@ -1176,8 +1267,11 @@ function renderCalendar(){
   });
   var today = new Date();
   var html = '<section><div class="cal-head"><h2>' + y + '年' + (m+1) + '月</h2>' +
-    '<div class="cal-nav"><button type="button" id="calPrev" aria-label="前の月">‹</button>' +
-    '<button type="button" id="calNext" aria-label="次の月">›</button></div></div>' +
+    '<div class="cal-nav"><button type="button" id="calPrevY" aria-label="前の年">«</button>' +
+    '<button type="button" id="calPrev" aria-label="前の月">‹</button>' +
+    '<button type="button" class="cal-today" id="calToday">今月</button>' +
+    '<button type="button" id="calNext" aria-label="次の月">›</button>' +
+    '<button type="button" id="calNextY" aria-label="次の年">»</button></div></div>' +
     '<div class="card"><div class="cal-grid">' +
     DOW.map(function(d){ return '<div class="cal-dow">' + d + '</div>'; }).join("");
   for(var i = 0; i < first.getDay(); i++) html += '<span></span>';
@@ -1210,6 +1304,11 @@ function renderCalendar(){
   });
   $("calNext").addEventListener("click", function(){
     var d = new Date(y, m + 1, 1); state.calCursor = { y: d.getFullYear(), m: d.getMonth() }; renderCalendar();
+  });
+  $("calPrevY").addEventListener("click", function(){ state.calCursor = { y: y - 1, m: m }; renderCalendar(); });
+  $("calNextY").addEventListener("click", function(){ state.calCursor = { y: y + 1, m: m }; renderCalendar(); });
+  $("calToday").addEventListener("click", function(){
+    var n = new Date(); state.calCursor = { y: n.getFullYear(), m: n.getMonth() }; renderCalendar();
   });
   Array.prototype.forEach.call(root.querySelectorAll("[data-day]"), function(el){
     el.addEventListener("click", function(){
@@ -1246,16 +1345,22 @@ function bucketSeries(recs, key, conv){
   }
   return out;
 }
-function chartSVG(series, color, fill, unit, decimals){
+function chartScale(series, fill){
   var vals = series.filter(Boolean).map(function(p){ return p.v; });
-  if(!vals.length) return "";
-  var W = 640, H = 190, padL = 6, padR = 6, padT = 16, padB = 26;
   var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+  var rawMx = mx;
   if(fill){ mn = Math.min(mn, mn - (mx - mn) * 0.15); }
   else { var pad = (mx - mn) * 0.12 || 1; mn -= pad; mx += pad; }
   var maxX = Math.max.apply(null, series.filter(Boolean).map(function(p){ return p.x; })) || 1;
-  function X(x){ return padL + x / maxX * (W - padL - padR); }
-  function Y(v){ return padT + (1 - (v - mn) / (mx - mn)) * (H - padT - padB); }
+  return { mn: mn, mx: mx, rawMx: rawMx, maxX: maxX };
+}
+function chartSVG(series, color, fill, unit, decimals){
+  var vals = series.filter(Boolean).map(function(p){ return p.v; });
+  if(!vals.length) return "";
+  var W = 640, H = 230, padL = 8, padR = 8, padT = 34, padB = 38;
+  var sc = chartScale(series, fill);
+  function X(x){ return padL + x / sc.maxX * (W - padL - padR); }
+  function Y(v){ return padT + (1 - (v - sc.mn) / (sc.mx - sc.mn)) * (H - padT - padB); }
   var d = "", started = false;
   series.forEach(function(p){
     if(!p){ started = false; return; }
@@ -1269,53 +1374,68 @@ function chartSVG(series, color, fill, unit, decimals){
       ' Z" fill="' + color + '" opacity="0.18"/>';
   }
   var ticks = [0, 0.25, 0.5, 0.75, 1].map(function(t){
-    var x = maxX * t;
-    return '<text x="' + X(x) + '" y="' + (H - 8) + '" font-size="12" fill="#8aa79f" text-anchor="middle">' +
+    var x = sc.maxX * t;
+    return '<text x="' + X(x) + '" y="' + (H - 10) + '" font-size="22" style="fill:var(--sub)" text-anchor="middle">' +
       (Math.round(x * 10) / 10) + (t === 1 ? " km" : "") + '</text>' +
-      '<line x1="' + X(x) + '" y1="' + padT + '" x2="' + X(x) + '" y2="' + (H - padB) + '" stroke="#8aa79f" opacity="0.18"/>';
+      '<line x1="' + X(x) + '" y1="' + padT + '" x2="' + X(x) + '" y2="' + (H - padB) + '" style="stroke:var(--line)" opacity="0.7"/>';
   }).join("");
-  return '<svg viewBox="0 0 ' + W + ' ' + H + '" data-chart="1" data-unit="' + esc(unit) + '" data-dec="' + decimals + '">' +
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" data-chart="1" data-unit="' + esc(unit) + '" data-dec="' + decimals +
+    '" data-mn="' + sc.mn + '" data-mx="' + sc.mx + '" data-maxx="' + sc.maxX +
+    '" tabindex="0" role="slider" aria-label="' + esc(unit) + 'のグラフ。左右キーで地点を動かせます" aria-valuemin="0" aria-valuemax="' + Math.round(sc.maxX * 10) / 10 + '" aria-valuenow="0">' +
     ticks + area +
-    '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>' +
-    '<line class="cursor" x1="-10" y1="' + padT + '" x2="-10" y2="' + (H - padB) + '" stroke="' + color + '" stroke-width="1.6" stroke-dasharray="4 4"/>' +
-    '<circle class="cdot" cx="-10" cy="-10" r="6" fill="' + color + '" stroke="#fff" stroke-width="2.4"/>' +
-    '<text x="' + (W - padR) + '" y="13" font-size="12.5" font-weight="700" fill="#8aa79f" text-anchor="end">最大 ' +
-      mx.toFixed(decimals) + " " + esc(unit) + '</text></svg>';
+    '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>' +
+    '<line class="cursor" x1="-10" y1="' + padT + '" x2="-10" y2="' + (H - padB) + '" stroke="' + color + '" stroke-width="1.8" stroke-dasharray="4 4"/>' +
+    '<circle class="cdot" cx="-10" cy="-10" r="7" fill="' + color + '" stroke="#fff" stroke-width="2.4"/>' +
+    '<text x="' + (W - padR) + '" y="24" font-size="24" font-weight="700" style="fill:var(--sub)" text-anchor="end">最大 ' +
+      sc.rawMx.toFixed(decimals) + " " + esc(unit) + '</text></svg>';
 }
 function wireChart(box, series, onScrub){
   var svg = box.querySelector("svg[data-chart]");
   if(!svg) return;
   var out = box.querySelector(".scrub");
   var unit = svg.getAttribute("data-unit"), dec = +svg.getAttribute("data-dec");
+  var mn = parseFloat(svg.getAttribute("data-mn")), mx = parseFloat(svg.getAttribute("data-mx"));
+  var maxX = parseFloat(svg.getAttribute("data-maxx")) || 1;
+  var curIdx = 0;
+  function showIdx(idx){
+    idx = Math.max(0, Math.min(series.length - 1, idx));
+    var p = series[idx];
+    while(!p && idx < series.length - 1) p = series[++idx];
+    while(!p && idx > 0) p = series[--idx];
+    if(!p) return;
+    curIdx = idx;
+    var vb = svg.viewBox.baseVal;
+    var x = 8 + p.x / maxX * (vb.width - 16);
+    var y = 34 + (1 - (p.v - mn) / (mx - mn)) * (vb.height - 72);
+    var line = svg.querySelector(".cursor"), dot = svg.querySelector(".cdot");
+    line.setAttribute("x1", x); line.setAttribute("x2", x);
+    dot.setAttribute("cx", x); dot.setAttribute("cy", y);
+    svg.setAttribute("aria-valuenow", Math.round(p.x * 10) / 10);
+    svg.setAttribute("aria-valuetext", fmt1(p.x) + " km地点 " + p.v.toFixed(dec) + " " + unit);
+    if(out) out.textContent = fmt1(p.x) + " km 地点　" + p.v.toFixed(dec) + " " + unit;
+    if(onScrub) onScrub(p.x);
+  }
   function handle(ev){
     var rect = svg.getBoundingClientRect();
     var cx = (ev.touches ? ev.touches[0].clientX : ev.clientX);
     var ratio = Math.min(1, Math.max(0, (cx - rect.left) / rect.width));
-    var idx = Math.round(ratio * (series.length - 1));
-    var p = series[idx];
-    while(!p && idx < series.length - 1) p = series[++idx];
-    if(!p) return;
-    var vb = svg.viewBox.baseVal;
-    var vals = series.filter(Boolean).map(function(q){ return q.v; });
-    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
-    var pad = (mx - mn) * 0.12 || 1; mn -= pad; mx += pad;
-    var maxX = Math.max.apply(null, series.filter(Boolean).map(function(q){ return q.x; })) || 1;
-    var x = 6 + p.x / maxX * (vb.width - 12);
-    var y = 16 + (1 - (p.v - mn) / (mx - mn)) * (vb.height - 42);
-    var line = svg.querySelector(".cursor"), dot = svg.querySelector(".cdot");
-    line.setAttribute("x1", x); line.setAttribute("x2", x);
-    dot.setAttribute("cx", x); dot.setAttribute("cy", y);
-    if(out) out.textContent = fmt1(p.x) + " km 地点　" + p.v.toFixed(dec) + " " + unit;
-    if(onScrub) onScrub(p.x);
+    showIdx(Math.round(ratio * (series.length - 1)));
   }
   svg.addEventListener("pointermove", handle);
   svg.addEventListener("pointerdown", handle);
+  svg.addEventListener("keydown", function(ev){
+    if(ev.key === "ArrowRight"){ showIdx(curIdx + 4); ev.preventDefault(); }
+    else if(ev.key === "ArrowLeft"){ showIdx(curIdx - 4); ev.preventDefault(); }
+    else if(ev.key === "Home"){ showIdx(0); ev.preventDefault(); }
+    else if(ev.key === "End"){ showIdx(series.length - 1); ev.preventDefault(); }
+  });
 }
 
 /* ---------- ライド詳細 ---------- */
 var detailMap = null, detailMarker = null;
 function openDetail(id){
   state.detailId = id;
+  state._returnScroll = window.scrollY || 0;
   /* 先に画面を表示してから描画する。隠れたままだと地図の大きさが
      0として計算され、fitBoundsが最大ズームになってしまう */
   showView("detail");
@@ -1421,7 +1541,7 @@ function renderDetail(){
     html += '<section style="margin-top:6px"><div class="card mini"><h3>コースの高さ</h3>' +
       '<p class="cap">横が進んだ距離、縦が高さです。グラフをなぞると、地図の丸がその場所へ動きます。</p>' +
       '<div class="chartbox" id="altChart">' + chartSVG(altSeries, "#7c5cd6", true, "m", 0) +
-      '<div class="scrub">グラフをなぞってみてください</div></div></div></section>';
+      '<div class="scrub" aria-live="polite">グラフをなぞってみてください</div></div></div></section>';
   }
 
   /* がんばり度 */
@@ -1432,14 +1552,14 @@ function renderDetail(){
       '<p class="cap" style="margin:0 0 8px;font-size:14px"><b style="color:var(--ink)">' +
       (tssWord(a.tssVal) || (eff ? eff.label : "")) + '</b> ライドでした</p>' +
       kv("実質の平均パワー（NP）", a.np ? fmtInt(a.np) + " <small>W</small>" : null) +
-      kv("きつさ（IF）", a.ifVal ? fmt1(a.ifVal * 100) / 100 + " <small>（" + ifWord(a.ifVal) + "）</small>" : null) +
+      kv("きつさ（IF）", a.ifVal ? (Math.round(a.ifVal * 100) / 100).toFixed(2) + " <small>（" + ifWord(a.ifVal) + "）</small>" : null) +
       kv("がんばりの量（TSS）", a.tssVal ? fmtInt(a.tssVal) + " <small>（" + tssWord(a.tssVal) + "）</small>" : null) +
       kv("平均パワー", a.avgPower ? fmtInt(a.avgPower) + " <small>W</small>" : null) +
       kv("最大パワー", a.maxPower ? fmtInt(a.maxPower) + " <small>W</small>" : null) +
       kv("平均ケイデンス", a.avgCad ? fmtInt(a.avgCad) + " <small>rpm（1分間の回転数）</small>" : null) +
       kv("平均心拍", a.avgHr ? fmtInt(a.avgHr) + " <small>bpm</small>" : null) +
       '<p class="cap" style="margin:8px 0 0">NPは坂や信号待ちの影響をならした「実質の平均」です。IFはFTP（' + a.ftp + 'W）に対するきつさ、TSSはきつさ×時間の合計です。</p>' +
-      (a.oneSided ? '<p class="cap" style="margin:8px 0 0;color:#c0392b">このライドは' + (a.oneSided === 'left' ? '左' : '右') + 'のパワーが記録されていないため、パワー・NP・TSSは' + (a.oneSided === 'left' ? '右' : '左') + '脚分だけの値です。センサーが直ると数値が変わります。</p>' : '') +
+      (a.oneSided ? '<p class="cap" style="margin:8px 0 0;color:var(--err)">このライドは' + (a.oneSided === 'left' ? '左' : '右') + 'のパワーが記録されていないため、パワー・NP・TSSは' + (a.oneSided === 'left' ? '右' : '左') + '脚分だけの値です。センサーが直ると数値が変わります。</p>' : '') +
       (a.dupSides ? '<p class="cap" style="margin:8px 0 0">このライドのパワーは片側の値を両側に写した記録のため、今のFTP（' + a.ftp + 'W）基準のIF・TSSは他のライドと比べられません。</p>' : '');
   } else if(eff){
     html += '<div class="effort">' + [1,2,3,4,5].map(function(i){
@@ -1484,9 +1604,11 @@ function renderDetail(){
     if(a.avgBalR !== null && a.avgBalR !== undefined){
       var right = Math.round(a.avgBalR), left = 100 - right;
       html += '<p class="cap">ペダルを踏む力の左右の割合です。50：50に近いほど均等です。</p>' +
-        '<div class="balbar"><span class="l" style="flex:' + Math.max(left, 4) + '">左 ' + left + '%</span>' +
-        '<span class="r" style="flex:' + Math.max(right, 4) + '">右 ' + right + '%</span></div>' +
-        (a.oneSided ? '<p class="cap" style="color:#c0392b">このライドは' + (a.oneSided === 'left' ? '右' : '左') + '脚だけが記録されています。' + (a.oneSided === 'left' ? '左' : '右') + 'センサーの電池や接続を確認してみてください。</p>' : '') +
+        '<div class="balcap"><span class="bl">左 ' + left + '%</span><span class="br">右 ' + right + '%</span></div>' +
+        '<div class="balbar" role="img" aria-label="左' + left + '%、右' + right + '%">' +
+        (left > 0 ? '<span class="l" style="flex:' + left + '"></span>' : '') +
+        (right > 0 ? '<span class="r" style="flex:' + right + '"></span>' : '') + '</div>' +
+        (a.oneSided ? '<p class="cap" style="color:var(--err)">このライドは' + (a.oneSided === 'left' ? '右' : '左') + '脚だけが記録されています。' + (a.oneSided === 'left' ? '左' : '右') + 'センサーの電池や接続を確認してみてください。</p>' : '') +
         (a.dupSides ? '<p class="cap">このライドは左右がまったく同じ値で記録されています。片側の値を両側に写した記録の可能性があり、50：50は実測ではありません。</p>' : '');
     }
     if(a.avgEffL || a.avgEffR){
@@ -1503,13 +1625,13 @@ function renderDetail(){
           if(m > maxMag) maxMag = m;
         }
       });
-      html += '<p class="cap" style="margin-top:12px">力の向きです。円はペダルの回転（上が12時、前が3時）で、矢印が長く「進む向き」を向くほど効率のよい踏み方です。</p>' +
+      html += '<p class="cap" style="margin-top:12px">力の向きです。円はペダルの回転（上が12時、前が3時）で、矢印が長く「進む向き」を向くほど効率のよい踏み方です。外向きの力は小さいため、見やすくするために拡大して描いています。</p>' +
         '<div class="force-wrap">' +
         (a.forceL ? '<div class="force-side">' + forceSVG(a.forceL, maxMag, "#2b8fd9", "左") + '<div class="force-lab">左</div></div>' : "") +
         (a.forceR ? '<div class="force-side">' + forceSVG(a.forceR, maxMag, "#ff5a50", "右") + '<div class="force-lab">右</div></div>' : "") +
         '</div>';
-      if(!a.forceL && a.forceR) html += '<p class="cap">左の力は記録されていませんでした（左センサーの電池や接続を確認してみてください）。</p>';
-      if(a.forceL && !a.forceR) html += '<p class="cap">右の力は記録されていませんでした（右センサーの電池や接続を確認してみてください）。</p>';
+      if(!a.forceL && a.forceR) html += '<p class="cap">左の力は記録されていませんでした。</p>';
+      if(a.forceL && !a.forceR) html += '<p class="cap">右の力は記録されていませんでした。</p>';
     }
     html += '</div></section>';
   }
@@ -1530,24 +1652,24 @@ function renderDetail(){
     html += '<section><div class="card mini"><h3>走っている間の変化</h3>' +
       '<p class="cap">見たいものを選んでください。グラフはなぞれます。</p>' +
       '<div class="chips">' + metrics.map(function(mt){
-        return '<button type="button" class="chip' + (mt.key === state.chartMetric ? " on" : "") +
-          '" data-metric="' + mt.key + '">' + mt.label + '</button>';
+        var on = mt.key === state.chartMetric;
+        return '<button type="button" class="chip' + (on ? " on" : "") +
+          '" data-metric="' + mt.key + '" aria-pressed="' + (on ? "true" : "false") + '">' + mt.label + '</button>';
       }).join("") + '</div><div class="chartbox" id="metricChart"></div></div></section>';
   }
 
-  /* まとめ */
-  html += '<section><div class="card mini"><h3>このライドのまとめ</h3>' +
+  /* その他の記録（上の4指標と重複しないものだけ） */
+  html += '<section><div class="card mini"><h3>その他の記録</h3>' +
     kv("スタート", fmtWhen(a.startT)) +
-    kv("距離", fmtKm(a.distance) + " <small>km</small>") +
-    kv("走った時間", fmtDur(a.timerTime)) +
-    kv("平均の速さ", fmt1(a.avgSpeed ? a.avgSpeed * 3.6 : null) + " <small>km/h</small>") +
-    kv("のぼり／くだり", fmtInt(a.ascent) + " m ／ " + fmtInt(a.descent) + " m") +
+    kv("くだり", fmtInt(a.descent) + " <small>m</small>") +
+    (a.fastest1km ? kv("最速1km", fmtMinSec(a.fastest1km) + " <small>(" + fmt1(3600 / a.fastest1km) + " km/h)</small>") : "") +
+    (a.maxCad ? kv("最大ケイデンス", fmtInt(a.maxCad) + " <small>rpm</small>") : "") +
     (a.calories ? kv("消費カロリー", fmtInt(a.calories) + " <small>kcal</small>") : "") +
     ((a.avgTemp !== null && a.avgTemp !== undefined) ? kv("平均気温", fmt1(a.avgTemp) + " <small>℃</small>") : "") +
     '</div></section>';
 
   root.innerHTML = html;
-  $("backBtn").addEventListener("click", function(){ showView(state._prevView || "home"); });
+  $("backBtn").addEventListener("click", function(){ showView(state._prevView || "home", { restoreScroll: true }); });
 
   /* 地図 */
   var mapEl = $("map");
@@ -1622,7 +1744,7 @@ function renderDetail(){
       series = bucketSeries(recs, mt.key, mt.conv);
     }
     box.innerHTML = chartSVG(series, mt.color, false, mt.unit, mt.dec) +
-      '<div class="scrub">グラフをなぞってみてください</div>';
+      '<div class="scrub" aria-live="polite">グラフをなぞってみてください</div>';
     wireChart(box, series, moveMarker);
   }
   drawMetric();
@@ -1631,6 +1753,7 @@ function renderDetail(){
       state.chartMetric = el.getAttribute("data-metric");
       Array.prototype.forEach.call(root.querySelectorAll("[data-metric]"), function(x){
         x.classList.toggle("on", x === el);
+        x.setAttribute("aria-pressed", x === el ? "true" : "false");
       });
       drawMetric();
     });
@@ -1651,9 +1774,43 @@ function renderSettings(){
   var cfg = readConfig();
   var origin = location.origin;
   $("view-settings").innerHTML =
+  /* 日常の設定（設定済みの人が触る場所を先頭に） */
+  '<section><div class="sec-head"><h2>日常の設定</h2></div>' +
+  '<div class="card">' +
+    '<div class="field"><label for="ftpInput">FTP（W）</label>' +
+      '<input id="ftpInput" type="number" inputmode="numeric" min="1" value="' + cfg.ftp + '">' +
+      '<div class="hint">1時間出し続けられるパワーの目安です。CA600の設定値（63W）を初期値にしています。がんばり度やパワーの配分の基準になります。</div></div>' +
+    '<div class="field"><label for="maxHrInput">最大心拍（bpm）</label>' +
+      '<input id="maxHrInput" type="number" inputmode="numeric" min="1" value="' + cfg.maxHr + '">' +
+      '<div class="hint">心拍の配分の基準です。CA600の設定値（190）を初期値にしています。</div></div>' +
+    '<div class="field"><label for="folderInput">読み込むフォルダ</label>' +
+      '<input id="folderInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(cfg.folder) + '">' +
+      '<div class="hint">DriveのフォルダURLをそのまま貼っても大丈夫です。初期値は「ライドログ」フォルダです。</div></div>' +
+    '<div class="field"><label for="cidInput">GoogleクライアントID</label>' +
+      '<input id="cidInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com" value="' + esc(cfg.cid) + '">' +
+      '<div class="hint">初期値として設定済みです。通常はこのまま「保存して読み込む」を押してください。別のクライアントIDを使う場合だけ書き換えてください。</div></div>' +
+    '<button type="button" class="btn btn-main btn-block" id="saveCfg">保存して読み込む</button>' +
+    '<div class="notice" style="margin-top:16px">読み込みは表示のためだけに使い、Driveの中身は変わりません。CA600やPCからの取り込みのときだけ、新しいライドのファイルが保存されます。クライアントIDは初期値として入っているので、端末が変わっても貼り直しは不要です。Googleログインだけ、各端末で1回ずつ行ってください。</div>' +
+    '<div class="notice" style="margin-top:12px">初期値のクライアントIDとフォルダは、このアプリの所有者のものです。所有者から「テストユーザーに登録した」と連絡があった場合は、クライアントIDは初期値のままで大丈夫です。読み込むフォルダだけ、自分のDriveフォルダに変えてください。登録がない場合は、下の「初回セットアップガイド」で自分のクライアントIDを作成し、自分のDriveフォルダを設定してください。詳しくはリポジトリの使い方ガイド（GUIDE.md）を見てください。</div>' +
+  '</div></section>' +
+
+  '<section><div class="sec-head"><h2>端末内の保存データ</h2></div>' +
+  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">読み込んだライドはこの端末に保存され、次回からは開いた瞬間に表示されます。Driveの確認は、新しいファイルと変わったファイルだけを読み込む差分方式です。表示がおかしいときは、下のボタンで保存データを消して読み直してください（Driveのファイルは消えません）。</p>' +
+  '<button type="button" class="btn btn-sub btn-block" id="clearCache">保存データを消して読み直す</button></div></section>' +
+
+  '<section><div class="sec-head"><h2>パソコンから取り込む（PCモード）</h2></div>' +
+  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">パソコンのChrome/Edgeで開くと、CA600をUSBでつないで最新ログをFITに変換し、Driveへ保存できます（Macは直接接続、Windowsはフォルダ経由が標準ドライバのまま使えます）。取り込んだライドはiPhoneでもそのまま見られます。</p>' +
+  '<button type="button" class="btn btn-sub btn-block" id="openPcMode">PCモードを開く</button></div></section>' +
+
+  '<section><div class="sec-head"><h2>ファイルから直接読む</h2></div>' +
+  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">Driveを使わなくても、FITファイルを直接選んで表示できます（複数選択OK）。</p>' +
+  '<button type="button" class="btn btn-sub btn-block" id="pickFiles">FITファイルを選ぶ</button></div></section>' +
+
+  /* 初回セットアップガイド（折りたたみ） */
+  '<details class="guide"><summary>初回セットアップガイド</summary>' +
   '<section><div class="sec-head"><h2>1. ブラウザで開く</h2></div>' +
   '<div class="card">' +
-    '<p style="margin:0 0 12px;line-height:1.8;font-size:14px">一度設定すれば、アプリを開くたびにDriveの「ライドログ」フォルダにあるFITファイルを全部読み込みます。読み取り専用なので、Driveの中身が変わることはありません。</p>' +
+    '<p style="margin:0 0 12px;line-height:1.8;font-size:14px">一度設定すれば、アプリを開くたびにDriveの「ライドログ」フォルダにあるFITファイルを全部読み込みます。</p>' +
     '<p style="margin:0;line-height:1.8;font-size:14px">設定は、<b>iPhoneではSafari</b>、<b>AndroidではChrome</b>でこのページを開いて行ってください。他のアプリの中のブラウザで開くと、ホーム画面への追加やログインがうまくいかないことがあります。設定が終わるまでは、同じブラウザのタブで進めてください。</p>' +
   '</div></section>' +
 
@@ -1666,25 +1823,8 @@ function renderSettings(){
     '<li>「認証情報」→「認証情報を作成」→「OAuthクライアントID」→ 種類は「ウェブアプリケーション」。</li>' +
     '<li>「承認済みのJavaScript生成元」に、下のアドレスを追加します。<br><code>' + esc(origin) + '</code></li>' +
     '<li>「承認済みのリダイレクトURI」に、下のアドレスを追加します。<br><code>' + esc(origin + location.pathname) + '</code></li>' +
-    '<li>作成すると表示される<b>クライアントID</b>をコピーして、下の欄に貼ってください。</li>' +
-  '</ol></div>' +
-  '<div class="card" style="margin-top:12px">' +
-    '<div class="field"><label for="cidInput">GoogleクライアントID</label>' +
-      '<input id="cidInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com" value="' + esc(cfg.cid) + '">' +
-      '<div class="hint">初期値として設定済みです。通常はこのまま「保存して読み込む」を押してください。別のクライアントIDを使う場合だけ書き換えてください。</div></div>' +
-    '<div class="field"><label for="folderInput">読み込むフォルダ</label>' +
-      '<input id="folderInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(cfg.folder) + '">' +
-      '<div class="hint">DriveのフォルダURLをそのまま貼っても大丈夫です。初期値は「ライドログ」フォルダです。</div></div>' +
-    '<div class="field"><label for="ftpInput">FTP（W）</label>' +
-      '<input id="ftpInput" type="number" inputmode="numeric" min="1" value="' + cfg.ftp + '">' +
-      '<div class="hint">1時間出し続けられるパワーの目安です。CA600の設定値（63W）を初期値にしています。がんばり度やパワーの配分の基準になります。</div></div>' +
-    '<div class="field"><label for="maxHrInput">最大心拍（bpm）</label>' +
-      '<input id="maxHrInput" type="number" inputmode="numeric" min="1" value="' + cfg.maxHr + '">' +
-      '<div class="hint">心拍の配分の基準です。CA600の設定値（190）を初期値にしています。</div></div>' +
-    '<button type="button" class="btn btn-main btn-block" id="saveCfg">保存して読み込む</button>' +
-    '<div class="notice" style="margin-top:16px">クライアントIDは初期値として入っているので、端末が変わっても貼り直しは不要です。Googleログインだけ、各端末で1回ずつ行ってください。</div>' +
-    '<div class="notice" style="margin-top:12px">初期値のクライアントIDとフォルダは、このアプリの所有者のものです。所有者から「テストユーザーに登録した」と連絡があった場合は、クライアントIDは初期値のままで大丈夫です。読み込むフォルダだけ、自分のDriveフォルダに変えてください。登録がない場合は、上の手順で自分のクライアントIDを作成し、自分のDriveフォルダを設定してください。詳しくはリポジトリの使い方ガイド（GUIDE.md）を見てください。</div>' +
-  '</div></section>' +
+    '<li>作成すると表示される<b>クライアントID</b>をコピーして、上の「日常の設定」の欄に貼ってください。</li>' +
+  '</ol></div></section>' +
 
   '<section><div class="sec-head"><h2>3. 「未確認アプリ」の警告が出たら</h2></div>' +
   '<div class="card"><p style="margin:0;line-height:1.8;font-size:14px">保存してログインするとき、Googleから「このアプリは確認されていません」という警告が出ることがあります。これは自分で作ったクライアントIDのためで、異常ではありません。画面左下の<b>「詳細」</b>をタップし、<b>「安全でないページに移動」</b>（アプリ名が表示される場合もあります）を選んで進んでください。</p></div></section>' +
@@ -1704,18 +1844,9 @@ function renderSettings(){
 
   '<section><div class="sec-head"><h2>6. iPhoneのアイコンからログインできないとき</h2></div>' +
   '<div class="card"><p style="margin:0;line-height:1.8;font-size:14px">iPhoneでホーム画面のアイコンから起動したとき、Googleログインが進まない・戻ってしまう場合は、<b>Safariのタブでこのページを開いて</b>「読み込む」を押してください。Safari側でログインできれば、そのまま通常どおり使えます。</p></div></section>' +
+  '</details>' +
 
-  '<section><div class="sec-head"><h2>端末内の保存データ</h2></div>' +
-  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">読み込んだライドはこの端末に保存され、次回からは開いた瞬間に表示されます。Driveの確認は、新しいファイルと変わったファイルだけを読み込む差分方式です。表示がおかしいときは、下のボタンで保存データを消して読み直してください（Driveのファイルは消えません）。</p>' +
-  '<button type="button" class="btn btn-sub btn-block" id="clearCache">保存データを消して読み直す</button></div></section>' +
-
-  '<section><div class="sec-head"><h2>パソコンから取り込む（PCモード）</h2></div>' +
-  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">パソコンのChrome/Edgeで開くと、CA600をUSBでつないで最新ログをFITに変換し、Driveへ保存できます（Macは直接接続、Windowsはフォルダ経由が標準ドライバのまま使えます）。取り込んだライドはiPhoneでもそのまま見られます。</p>' +
-  '<button type="button" class="btn btn-sub btn-block" id="openPcMode">PCモードを開く</button></div></section>' +
-
-  '<section><div class="sec-head"><h2>ファイルから直接読む</h2></div>' +
-  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">Driveを使わなくても、FITファイルを直接選んで表示できます（複数選択OK）。</p>' +
-  '<button type="button" class="btn btn-sub btn-block" id="pickFiles">FITファイルを選ぶ</button></div></section>';
+  '<p class="verfoot">ライドログ ' + APP_VERSION + '</p>';
 
   $("saveCfg").addEventListener("click", function(){
     var cid = $("cidInput").value.trim();
@@ -1732,6 +1863,7 @@ function renderSettings(){
   $("pickFiles").addEventListener("click", function(){ $("fileInput").click(); });
   $("openPcMode").addEventListener("click", function(){ showView("pc"); window.scrollTo(0, 0); });
   $("clearCache").addEventListener("click", function(){
+    if(!window.confirm("この端末に保存したライド表示データを消して、Driveから読み直します。Driveのファイルは消えません。よろしいですか？")) return;
     idbAll().then(function(entries){
       var chain = Promise.resolve();
       entries.forEach(function(e){ chain = chain.then(function(){ return idbDelete(e.key); }); });
@@ -1746,24 +1878,38 @@ function renderSettings(){
 }
 
 /* ---------- 画面切り替え ---------- */
-function showView(view){
+function showView(view, opts){
+  opts = opts || {};
   if(view !== "detail") state._prevView = view;
   state.view = view;
   ["home","rides","calendar","summary","detail","settings","pc"].forEach(function(v){
     $("view-" + v).classList.toggle("hidden", v !== view);
   });
+  var hero = document.querySelector("header.hero");
+  if(hero) hero.classList.toggle("compact", view !== "home");
+  var currentTab = view === "detail" ? (state._prevView || "home") : (view === "pc" ? "settings" : view);
   Array.prototype.forEach.call(document.querySelectorAll("nav.tabs button"), function(b){
-    b.classList.toggle("on", b.getAttribute("data-view") === view ||
-      (view === "detail" && b.getAttribute("data-view") === (state._prevView || "home")));
+    var on = b.getAttribute("data-view") === currentTab;
+    b.classList.toggle("on", on);
+    if(on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
+  if(view === "rides" && state._ridesDirty) renderRides();
   if(view === "calendar") renderCalendar();
   if(view === "summary") renderSummary();
   if(view === "settings") renderSettings();
   if(view === "pc" && typeof renderPcMode === "function") renderPcMode();
+  if(opts.restoreScroll){
+    window.scrollTo(0, state._returnScroll || 0);
+  } else if(!opts.keepScroll){
+    var h = $("view-" + view).querySelector("h2");
+    if(h){ h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); }
+  }
 }
 function renderAll(){
   dedupeRides();
-  renderHero(); renderHome(); renderRides();
+  renderHero(); renderHome();
+  state._ridesDirty = true;
+  if(state.view === "rides") renderRides();
   if(state.view === "calendar") renderCalendar();
   if(state.view === "summary") renderSummary();
   if(state.view === "detail") renderDetail();
@@ -1774,10 +1920,12 @@ document.addEventListener("DOMContentLoaded", function(){
   Array.prototype.forEach.call(document.querySelectorAll("nav.tabs button"), function(b){
     b.addEventListener("click", function(){ showView(b.getAttribute("data-view")); window.scrollTo(0,0); });
   });
-  $("syncBtn").addEventListener("click", function(){
+  function syncAction(){
     if(!readConfig().cid){ showView("settings"); return; }
     loadFromDrive(false);
-  });
+  }
+  $("syncBtn").addEventListener("click", function(ev){ ev.stopPropagation(); syncAction(); });
+  $("syncbar").addEventListener("click", syncAction);
   $("fileInput").addEventListener("change", function(ev){
     loadFiles(ev.target.files);
     ev.target.value = "";

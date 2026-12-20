@@ -17,19 +17,14 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=25">
 <style>
 /* 重要レイアウトはインラインでも保証（CDN遅延時も崩れない） */
 nav.tabs .in{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important}
 nav.tabs button{min-width:0!important;white-space:nowrap!important;font-size:clamp(9px,2.8vw,11px)!important}
-nav.tabs button .ic{font-size:clamp(16px,5vw,20px)!important}
-.mlegend{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
-.mlegend button{border:1px solid var(--line,#e5e0d5);background:var(--card,#fff);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:800;color:var(--ink,#333);display:flex;align-items:center;gap:5px}
-.mlegend button .dot{width:9px;height:9px;border-radius:50%}
-.mlegend button.off{opacity:.35}
-.tiles .tile b{white-space:nowrap;font-size:clamp(12px,4vw,16px)}
+nav.tabs button .ic svg{width:22px;height:22px;display:block}
 </style>
-<script>(function(){var img=new Image();img.onload=function(){var c=document.createElement("canvas");c.width=c.height=180;var x=c.getContext("2d");x.drawImage(img,0,0,180,180);var l=document.createElement("link");l.rel="apple-touch-icon";l.href=c.toDataURL("image/png");document.head.appendChild(l);};img.src="icon.svg";})();</script></head>
+<script>(function(){try{var svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0d6e69"/><path d="M96 368 C 160 368, 176 240, 256 240 C 336 240, 352 144, 416 144" fill="none" stroke="#ffffff" stroke-width="34" stroke-linecap="round"/><circle cx="96" cy="368" r="30" fill="#ffffff"/><circle cx="416" cy="144" r="30" fill="#ffd166"/></svg>';var img=new Image();img.onload=function(){var c=document.createElement("canvas");c.width=c.height=180;var x=c.getContext("2d");x.drawImage(img,0,0,180,180);var l=document.createElement("link");l.rel="apple-touch-icon";l.href=c.toDataURL("image/png");document.head.appendChild(l);};img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);}catch(e){}})();</script></head>
 <body>
 <header class="hero">
   <div class="wrap">
@@ -47,7 +42,7 @@ nav.tabs button .ic{font-size:clamp(16px,5vw,20px)!important}
 <main class="wrap">
   <div class="syncbar" id="syncbar">
     <span class="dot"></span>
-    <span class="msg" id="syncMsg">Google Driveとつなぐと、開くたびに自動で読み込みます</span>
+    <span class="msg" id="syncMsg">読み込み中…</span>
     <button id="syncBtn" type="button">読み込む</button>
   </div>
   <div class="progress" id="progress"><i></i></div>
@@ -56,7 +51,7 @@ nav.tabs button .ic{font-size:clamp(16px,5vw,20px)!important}
     <p style="margin:0 0 6px;font-weight:700">CA600から取り込む</p>
     <p class="usb-status" id="usbStatus" style="margin:0 0 10px;font-size:13px;opacity:.85">CA600をUSBでつないで、下のボタンを押してください。2回目からは、つなぐだけで自動で同期します。</p>
     <button id="usbSyncBtn" class="primary-btn" type="button">CA600とつなぐ</button>
-    <pre id="usbLog" style="display:none;white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto;margin:10px 0 0;opacity:.8"></pre>
+    <details class="logbox"><summary>同期ログを見る</summary><pre id="usbLog" style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto;margin:8px 0 0;opacity:.85"></pre></details>
   </div>
   <div id="view-home"></div>
   <div id="view-rides" class="hidden"></div>
@@ -69,22 +64,23 @@ nav.tabs button .ic{font-size:clamp(16px,5vw,20px)!important}
 
 <nav class="tabs" aria-label="メニュー">
   <div class="in">
-    <button type="button" data-view="home" class="on"><span class="ic">⌂</span>ホーム</button>
-    <button type="button" data-view="rides"><span class="ic">☰</span>ライド</button>
-    <button type="button" data-view="calendar"><span class="ic">▦</span>カレンダー</button>
-    <button type="button" data-view="summary"><span class="ic">★</span>まとめ</button>
-    <button type="button" data-view="settings"><span class="ic">⚙</span>設定</button>
+    <button type="button" data-view="home" class="on" aria-current="page"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg></span>ホーム</button>
+    <button type="button" data-view="rides"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="4.5" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.3" fill="currentColor" stroke="none"/></svg></span>ライド</button>
+    <button type="button" data-view="calendar"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>カレンダー</button>
+    <button type="button" data-view="summary"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3.8 2.5 5.2 5.7.7-4.2 3.9 1.1 5.6-5.1-2.8-5.1 2.8 1.1-5.6L3.8 9.7l5.7-.7Z"/></svg></span>まとめ</button>
+    <button type="button" data-view="settings"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span>設定</button>
   </div>
 </nav>
 <div class="toast" id="toast" role="status"></div>
+<noscript><p style="text-align:center;padding:20px">このアプリはJavaScriptが必要です。ブラウザの設定でJavaScriptを有効にしてください。</p></noscript>
 <input type="file" id="fileInput" multiple class="hidden" aria-label="FITファイルを選ぶ">
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app-1.js?v=23"></script>
-    <script src="app-2.js?v=23"></script>
-    <script src="app-4.js?v=23"></script>
-    <script src="app-3.js?v=23"></script>
-    <script src="app-5.js?v=23"></script>
+<script src="app-1.js?v=25"></script>
+    <script src="app-2.js?v=25"></script>
+    <script src="app-4.js?v=25"></script>
+    <script src="app-3.js?v=25"></script>
+    <script src="app-5.js?v=25"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").then((r)=>{r.update().catch(()=>{});}).catch(()=>{});});let swReloaded=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(swReloaded)return;swReloaded=true;try{if(sessionStorage.getItem("rl-sw-reloaded"))return;sessionStorage.setItem("rl-sw-reloaded","1");}catch(e){}location.reload();});}</script></body>
 </html>

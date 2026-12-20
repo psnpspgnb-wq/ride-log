@@ -1,10 +1,11 @@
-const CACHE = "ride-log-v23";
-const ASSETS = ["./", "index.html", "style.css?v=23", "app-1.js?v=23", "app-2.js?v=23", "app-3.js?v=23", "app-4.js?v=23", "app-5.js?v=23", "manifest.webmanifest", "icon.svg"];
+const CACHE = "ride-log-v25";
+const TILE_CACHE = "ride-log-tiles";
+const ASSETS = ["./", "index.html", "style.css?v=25", "app-1.js?v=25", "app-2.js?v=25", "app-3.js?v=25", "app-4.js?v=25", "app-5.js?v=25", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== TILE_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 /* 画面とプログラムは「ネット優先」: オンラインなら常に最新を取り、
    オフラインのときだけキャッシュで開く。これで古い版が残らない。
@@ -20,7 +21,16 @@ function isCode(url, request) {
    オフラインでも使えるようにする（中身が変わらないものだけ） */
 function isRuntimeCacheable(url) {
   return url.hostname === "unpkg.com" || url.hostname === "cdnjs.cloudflare.com" ||
-    url.hostname === "tile.openstreetmap.org";
+    url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com";
+}
+function isTile(url) { return url.hostname === "tile.openstreetmap.org"; }
+function trimTiles() {
+  /* タイルは版更新で消さず、増えすぎたら古いものから間引く */
+  return caches.open(TILE_CACHE).then((c) => c.keys()).then((keys) => {
+    if (keys.length <= 900) return;
+    return caches.open(TILE_CACHE).then((c) =>
+      Promise.all(keys.slice(0, keys.length - 800).map((k) => c.delete(k))));
+  }).catch(() => {});
 }
 function cacheIfOk(request, res) {
   if (res && res.ok) {
@@ -35,7 +45,14 @@ function fromCache(request) {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) {
-    if (e.request.method === "GET" && isRuntimeCacheable(url)) {
+    if (e.request.method === "GET" && isTile(url)) {
+      e.respondWith(
+        caches.open(TILE_CACHE).then((c) => c.match(e.request)).then((hit) => hit || fetch(e.request).then((res) => {
+          if (res && res.ok) { const copy = res.clone(); caches.open(TILE_CACHE).then((c) => c.put(e.request, copy)).then(trimTiles); }
+          return res;
+        }))
+      );
+    } else if (e.request.method === "GET" && isRuntimeCacheable(url)) {
       e.respondWith(
         caches.open(CACHE).then((c) => c.match(e.request)).then((hit) => hit || fetch(e.request).then((res) => cacheIfOk(e.request, res)))
       );

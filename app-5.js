@@ -1,5 +1,5 @@
 "use strict";
-/* PCモード（v23）— パソコンのChrome/EdgeからCA600のログを取り込む。
+/* PCモード（v25）— パソコンのChrome/EdgeからCA600のログを取り込む。
    - USB直接接続: WebUSB+MTP（app-3.jsの同期をそのまま使う）。Macはドライバ不要。
      Windowsは標準のMTPドライバが機器を掴むため直接接続できないことがある。
    - フォルダから取り込み: Windows標準ドライバのまま使える経路。
@@ -18,16 +18,23 @@
      mode: "all"（未取り込み全部）/ "latest1" / "latest5"
      戻り値: [{name(FIT名), src, db, updateId?, file}] 新しい順 */
   function selectCandidates(files, existing, mode){
-    var items = files.filter(function(f){ return isDb(f.name) || isFit(f.name); }).slice();
-    /* CA600のファイル名は LOG_YYYY_MM_DD_... なので名前の降順 = 新しい順 */
-    items.sort(function(a, b){ return a.name < b.name ? 1 : (a.name > b.name ? -1 : 0); });
-    if(mode === "latest1") items = items.slice(0, 1);
-    else if(mode === "latest5") items = items.slice(0, 5);
-    var todo = [], seen = {};
-    items.forEach(function(f){
+    /* 同じライドの .db と .fit が両方ある場合は、ペダリング詳細入りの .db を優先する。
+       (.fitを先に採用すると、Driveの既存FITを詳細版へ置き換える機会を逃すため) */
+    var byFit = {};
+    files.forEach(function(f){
+      if(!isDb(f.name) && !isFit(f.name)) return;
       var fitName = isDb(f.name) ? fitNameOf(f.name) : f.name;
-      if(seen[fitName]) return;
-      seen[fitName] = true;
+      var cur = byFit[fitName];
+      if(!cur || (isDb(f.name) && !isDb(cur.name))) byFit[fitName] = f;
+    });
+    /* CA600のファイル名は LOG_YYYY_MM_DD_... なので名前の降順 = 新しい順。
+       件数の絞り込みはライド単位で行う (.db+.fitのペアで枠を消費しない) */
+    var names = Object.keys(byFit).sort(function(a, b){ return a < b ? 1 : (a > b ? -1 : 0); });
+    if(mode === "latest1") names = names.slice(0, 1);
+    else if(mode === "latest5") names = names.slice(0, 5);
+    var todo = [];
+    names.forEach(function(fitName){
+      var f = byFit[fitName];
       if(isFit(f.name)){
         if(!existing[fitName]) todo.push({ name: fitName, src: f.name, db: false, file: f });
       } else {
@@ -88,7 +95,7 @@
 
   function plog(msg){
     var el = document.getElementById("pcLog");
-    if(el){ el.style.display = "block"; el.textContent += msg + "\n"; el.scrollTop = el.scrollHeight; }
+    if(el){ el.textContent += msg + "\n"; el.scrollTop = el.scrollHeight; }
   }
   function setPcStatus(msg, kind){
     var el = document.getElementById("pcStatus");
@@ -274,25 +281,70 @@
     return [
       "# CA600の最新ログ(.db)を、このスクリプトと同じ場所の ca600-import フォルダへコピーします",
       "# 使い方: CA600をUSBでつないで、ca600-copy.bat をダブルクリック",
+      "# このスクリプトはコピーだけを行い、外部へ送信することはありません",
       "param([int]$Count = 5)",
       "$ErrorActionPreference = 'Stop'",
       "$dest = Join-Path $PSScriptRoot 'ca600-import'",
       "New-Item -ItemType Directory -Force $dest | Out-Null",
       "$shell = New-Object -ComObject Shell.Application",
       "$pc = $shell.Namespace(0x11)",
-      "$dev = $pc.Items() | Where-Object { $_.Name -match 'CA600|Pioneer' } | Select-Object -First 1",
-      "if (-not $dev) { Write-Host 'CA600が見つかりません。USB接続を確認してください。'; pause; exit 1 }",
       "function Find-Folder($parent, $name) { foreach ($i in $parent.Items()) { if ($i.IsFolder -and $i.Name -eq $name) { return $i.GetFolder } } return $null }",
-      "$root = $dev.GetFolder",
-      "$pioneer = Find-Folder $root 'Pioneer'",
-      "if (-not $pioneer) { $pioneer = $root }",
-      "$log = Find-Folder $pioneer 'Log'",
-      "if (-not $log) { Write-Host 'Pioneer\\Log フォルダが見つかりませんでした。'; pause; exit 1 }",
+      "function Find-LogFolder($root) {",
+      "  $pioneer = Find-Folder $root 'Pioneer'",
+      "  if ($pioneer) { $log = Find-Folder $pioneer 'Log'; if ($log) { return $log } }",
+      "  $log = Find-Folder $root 'Log'",
+      "  if ($log) { return $log }",
+      "  return $null",
+      "}",
+      "# 名前がCA600/Pioneerらしい機器を優先し、なければ Pioneer\\Log を持つ機器を探す",
+      "# (エクスプローラーでの表示名が想定と違っても見つけられるようにするため)",
+      "$log = $null",
+      "$items = @($pc.Items())",
+      "$ordered = @($items | Where-Object { $_.Name -match 'CA600|Pioneer' }) + @($items | Where-Object { $_.Name -notmatch 'CA600|Pioneer' })",
+      "foreach ($dev in $ordered) {",
+      "  try {",
+      "    if (-not $dev.IsFolder) { continue }",
+      "    $candidate = Find-LogFolder $dev.GetFolder",
+      "    if ($candidate) { $log = $candidate; break }",
+      "  } catch { continue }",
+      "}",
+      "if (-not $log) { Write-Host 'CA600が見つかりません。USB接続と、エクスプローラーでCA600が見えているか確認してください。'; pause; exit 1 }",
       "$files = @($log.Items() | Where-Object { -not $_.IsFolder -and $_.Name -match '\\.db$' } | Sort-Object Name -Descending | Select-Object -First $Count)",
       "if ($files.Count -eq 0) { Write-Host 'ログ(.db)が見つかりませんでした。'; pause; exit 1 }",
       "$destFolder = $shell.Namespace($dest)",
-      "foreach ($f in $files) { Write-Host ('コピー: ' + $f.Name); $destFolder.CopyHere($f, 16) }",
-      "Start-Sleep -Seconds 3",
+      "$incomplete = @()",
+      "foreach ($f in $files) {",
+      "  $target = Join-Path $dest $f.Name",
+      "  if (Test-Path $target) { Remove-Item $target -Force }",
+      "  $srcSize = 0",
+      "  try { $srcSize = [int64]$f.Size } catch { $srcSize = 0 }",
+      "  Write-Host ('コピー: ' + $f.Name)",
+      "  $destFolder.CopyHere($f, 16)",
+      "  # CopyHereは非同期なので、コピー完了まで待ってから次へ進む",
+      "  $done = $false",
+      "  $stable = 0",
+      "  $lastSize = -1",
+      "  $deadline = (Get-Date).AddSeconds(120)",
+      "  while ((Get-Date) -lt $deadline) {",
+      "    if (Test-Path $target) {",
+      "      $size = (Get-Item $target).Length",
+      "      if ($srcSize -gt 0) {",
+      "        if ($size -eq $srcSize) { $done = $true; break }",
+      "      } elseif ($size -gt 0 -and $size -eq $lastSize) {",
+      "        $stable = $stable + 1",
+      "        if ($stable -ge 3) { $done = $true; break }",
+      "      } else { $stable = 0 }",
+      "      $lastSize = $size",
+      "    }",
+      "    Start-Sleep -Milliseconds 500",
+      "  }",
+      "  if (-not $done) { $incomplete += $f.Name }",
+      "}",
+      "if ($incomplete.Count -gt 0) {",
+      "  Write-Host ('コピーが終わっていないファイルがあります: ' + ($incomplete -join ', '))",
+      "  Write-Host 'ケーブルを確認して、もう一度このスクリプトを実行してください。'",
+      "  pause; exit 1",
+      "}",
       "Write-Host '完了。ライドログのPCモードで「最新ファイルを取り込む」を押してください。'",
       "pause",
       ""
@@ -321,22 +373,22 @@
     el.innerHTML =
     '<section><div class="sec-head"><h2>PCモード：パソコンから取り込む</h2></div>' +
     '<div class="card"><p style="margin:0;line-height:1.8;font-size:14px">パソコンにCA600をつないで、最新ログをFITに変換してDriveの「ライドログ」フォルダへ保存します。取り込んだライドはiPhoneでもそのまま見られます。Driveに既にあるライドは自動で飛ばすので、最新ファイルだけが取り込まれます。</p>' +
-    '<p class="pc-usb-status usb-status" id="pcStatus" style="margin:10px 0 0;font-size:13px"></p></div></section>' +
+    '<p class="pc-usb-status usb-status" id="pcStatus" role="status" style="margin:10px 0 0;font-size:13px"></p></div></section>' +
 
-    '<div class="pc-grid">' +
-    '<section><div class="sec-head"><h2>方法1：USB直接接続</h2></div><div class="card">' +
+    '<div class="pc-grid' + (isWin ? " win" : "") + '">' +
+    '<section><div class="sec-head"><h2>' + (isWin ? "方法2：USB直接接続" : "方法1：USB直接接続") + '</h2></div><div class="card">' +
       '<p style="margin:0 0 12px;line-height:1.8;font-size:14px">' + esc(osNote) + '</p>' +
       (hasUsb
         ? '<button type="button" class="btn btn-main btn-block" id="pcUsbBtn">CA600を接続して取り込む</button>' +
           '<p style="font-size:13px;color:var(--sub);line-height:1.7;margin:10px 0 0">初回だけ機器の選択が出ます。2回目からは、この画面を開いた状態でつなぐだけで自動で同期します。</p>'
         : '<p style="margin:0;line-height:1.8;font-size:14px">このブラウザはUSB接続に対応していません。ChromeかEdgeで開くか、方法2を使ってください。</p>') +
-      '<pre id="pcUsbLog" style="display:none;white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto;margin:10px 0 0;opacity:.8"></pre>' +
+      '<details class="logbox"><summary>同期ログを見る</summary><pre id="pcUsbLog" style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto;margin:8px 0 0;opacity:.85"></pre></details>' +
     '</div></section>' +
 
-    '<section><div class="sec-head"><h2>方法2：フォルダから取り込む</h2></div><div class="card">' +
+    '<section><div class="sec-head"><h2>' + (isWin ? "方法1：フォルダから取り込む" : "方法2：フォルダから取り込む") + '</h2></div><div class="card">' +
       '<p style="margin:0 0 12px;line-height:1.8;font-size:14px">Windows標準ドライバのまま使える方法です。エクスプローラーでCA600の <b>Pioneer\\Log</b> から最新ログ（.db）を指定フォルダへコピーするか、下の補助スクリプトで自動コピーしてから取り込みます。</p>' +
       '<div class="field"><label for="pcModeSel">取り込む範囲</label>' +
-      '<select id="pcModeSel" style="width:100%;padding:10px;border:1px solid var(--line,#e5e0d5);border-radius:10px;background:var(--card,#fff);color:var(--ink,#333)">' +
+      '<select id="pcModeSel">' +
       '<option value="all">未取り込みの全部（取り込み済みは自動で飛ばす）</option>' +
       '<option value="latest5">最新5件だけ</option>' +
       '<option value="latest1">最新1件だけ</option></select></div>' +
@@ -348,16 +400,18 @@
         : '<p style="margin:0 0 10px;line-height:1.8;font-size:14px">このブラウザはフォルダ選択に対応していません。下のファイル選択かドラッグ＆ドロップを使ってください。</p>') +
       '<div class="dropzone" id="pcDrop" style="margin-top:14px">.db / .fit ファイルをここにドロップ<br><span style="font-size:12px;color:var(--sub)">または</span><br><button type="button" class="btn btn-sub" id="pcPickFiles" style="margin-top:8px">ファイルを選ぶ</button></div>' +
       '<input type="file" id="pcFileInput" multiple accept=".db,.fit" class="hidden">' +
-      '<pre id="pcLog" style="display:none;white-space:pre-wrap;font-size:11px;max-height:200px;overflow:auto;margin:12px 0 0;opacity:.85"></pre>' +
+      '<details class="logbox"><summary>取り込みログを見る</summary><pre id="pcLog" style="white-space:pre-wrap;font-size:11px;max-height:200px;overflow:auto;margin:8px 0 0;opacity:.85"></pre></details>' +
     '</div></section>' +
     '</div>' +
 
-    '<section><div class="sec-head"><h2>Windows補助スクリプト</h2></div><div class="card">' +
+    (isWin
+      ? '<section><div class="sec-head"><h2>Windows補助スクリプト</h2></div><div class="card">'
+      : '<details class="guide"><summary>Windows補助スクリプト</summary><section><div class="card">') +
     '<p style="margin:0 0 12px;line-height:1.8;font-size:14px">CA600をつないで実行すると、最新のログ（.db）5件を、スクリプトと同じ場所の <b>ca600-import</b> フォルダへ自動でコピーします。初回だけ、このPCモードでそのフォルダを「取り込みフォルダ」に選んでください。次回からは「スクリプト実行 → 最新ファイルを取り込む」の2手で終わります。</p>' +
     '<button type="button" class="btn btn-sub btn-block" id="pcDlBat">ca600-copy.bat をダウンロード</button>' +
     '<button type="button" class="btn btn-sub btn-block" id="pcDlPs1" style="margin-top:10px">ca600-copy.ps1 をダウンロード</button>' +
     '<p style="font-size:13px;color:var(--sub);line-height:1.7;margin:10px 0 0">2つのファイルを同じフォルダに置いて、.batをダブルクリックしてください。Windowsの警告が出たら「詳細情報」→「実行」を選んでください（中身はこのページで生成した、コピーだけのスクリプトです）。</p>' +
-    '</div></section>' +
+    '</div></section>' + (isWin ? "" : "</details>") +
 
     '<section><div class="card"><button type="button" class="btn btn-sub btn-block" id="pcBack">ホームに戻る</button></div></section>';
 
@@ -445,7 +499,11 @@
       Promise.all(jobs).then(function(){ runImport(files); });
     });
 
-    document.getElementById("pcDlPs1").addEventListener("click", function(){ downloadText("ca600-copy.ps1", psScriptText()); });
+    document.getElementById("pcDlPs1").addEventListener("click", function(){
+      /* Windows PowerShell 5.1はBOMなしUTF-8をANSIとして読み、日本語が文字化けする。
+         .ps1にはUTF-8 BOMを付けて保存する */
+      downloadText("ca600-copy.ps1", "\ufeff" + psScriptText());
+    });
     document.getElementById("pcDlBat").addEventListener("click", function(){
       downloadText("ca600-copy.bat", "@echo off\r\npowershell -ExecutionPolicy Bypass -File \"%~dp0ca600-copy.ps1\"\r\n");
     });

@@ -6,13 +6,11 @@
   function slog(msg){
     if(!logEl) logEl = document.getElementById("usbLog");
     if(logEl){
-      logEl.style.display = "block";
       logEl.textContent += msg + "\n";
       logEl.scrollTop = logEl.scrollHeight;
     }
     var pcLog = document.getElementById("pcUsbLog");
     if(pcLog){
-      pcLog.style.display = "block";
       pcLog.textContent += msg + "\n";
       pcLog.scrollTop = pcLog.scrollHeight;
     }
@@ -484,7 +482,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v23（PCモード追加）");
+    slog("USB同期の版: v25（監査修理）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
