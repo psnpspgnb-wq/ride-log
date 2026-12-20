@@ -389,9 +389,10 @@
       '<p style="margin:0 0 12px;line-height:1.8;font-size:14px">Windows標準ドライバのまま使える方法です。エクスプローラーでCA600の <b>Pioneer\\Log</b> から最新ログ（.db）を指定フォルダへコピーするか、下の補助スクリプトで自動コピーしてから取り込みます。</p>' +
       '<div class="field"><label for="pcModeSel">取り込む範囲</label>' +
       '<select id="pcModeSel">' +
-      '<option value="all">未取り込みの全部（取り込み済みは自動で飛ばす）</option>' +
+      '<option value="all">未取り込みの全部</option>' +
       '<option value="latest5">最新5件だけ</option>' +
-      '<option value="latest1">最新1件だけ</option></select></div>' +
+      '<option value="latest1">最新1件だけ</option></select>' +
+      '<div class="hint">取り込み済みのライドは自動で飛ばします。</div></div>' +
       (hasFs
         ? '<p style="margin:0 0 10px;font-size:14px">取り込みフォルダ：<b id="pcDirName">未選択</b></p>' +
           '<button type="button" class="btn btn-sub btn-block" id="pcPickDir">取り込みフォルダを選ぶ</button>' +
