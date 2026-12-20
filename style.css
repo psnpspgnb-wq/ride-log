@@ -125,8 +125,9 @@ section{margin:22px 0}
 
 /* カレンダー */
 .cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-.cal-head h2{font-size:19px}
-.cal-nav{display:flex;gap:8px}
+.cal-head h2{font-size:17px}
+.cal-nav{display:flex;gap:6px}
+.cal-head h2{white-space:nowrap}
 .cal-nav button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:17px}
 .cal-nav button#calToday{width:auto;border-radius:999px;padding:0 16px;font-size:13px;font-weight:800;white-space:nowrap}
 .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
