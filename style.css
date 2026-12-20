@@ -53,13 +53,30 @@ button.hstat .lab::after{content:" ›";opacity:.85;font-weight:900}
 @media(max-width:420px){.hstat .val{font-size:24px}.hstat{padding:10px 11px}}
 
 /* 同期バー */
-.syncbar{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);
-  border-radius:16px;padding:10px 14px;margin:14px 0 4px;box-shadow:var(--shadow);font-size:13px;cursor:pointer}
-.syncbar .dot{width:10px;height:10px;border-radius:50%;background:var(--amber);flex:none}
-.syncbar.ok .dot{background:#2fbf71}
-.syncbar.err .dot{background:var(--coral)}
-.syncbar .msg{flex:1;color:var(--sub);font-weight:500}
-.syncbar button{background:var(--btn);color:#fff;border:0;border-radius:999px;padding:0 16px;font-weight:700;font-size:13px;min-height:44px}
+.statusline{display:flex;align-items:center;gap:8px;margin:12px 2px 2px;font-size:13px;cursor:pointer;min-height:44px}
+.statusline .dot{width:9px;height:9px;border-radius:50%;background:var(--amber);flex:none}
+.statusline.ok .dot{background:#2fbf71}
+.statusline.err .dot{background:var(--coral)}
+.statusline .msg{flex:1;color:var(--sub);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.statusline button{background:none;border:0;color:var(--teal);font-weight:900;font-size:13px;padding:0 2px;min-height:44px;flex:none}
+/* 同期シート */
+.sheet-wrap{position:fixed;inset:0;z-index:60}
+.sheet-wrap.hidden{display:none}
+.sheet-backdrop{position:absolute;inset:0;background:rgba(8,28,26,.45)}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:var(--card);color:var(--ink);
+  border-radius:22px 22px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(0,0,0,.25);
+  animation:sheetUp .25s ease-out;max-height:88vh;overflow:auto}
+@keyframes sheetUp{from{transform:translateY(24px);opacity:.6}to{transform:translateY(0);opacity:1}}
+.sheet .grab{width:40px;height:4px;border-radius:99px;background:var(--line);margin:2px auto 10px}
+.sheet-head{display:flex;align-items:center;justify-content:space-between}
+.sheet-head h2{margin:0;font-size:20px}
+.sheet-head button{background:none;border:0;color:var(--sub);width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.sheet-head button svg{width:20px;height:20px}
+.sheet-status{color:var(--sub);font-size:13px;margin:4px 0 6px;line-height:1.6}
+.sheet-act{margin-top:10px;justify-content:flex-start;gap:10px}
+.sheet-act svg{width:20px;height:20px;flex:none}
+.sheet .usb-status{margin:8px 0 0}
+.sheet-note{color:var(--sub);font-size:12.5px;line-height:1.7;margin:14px 0 0}
 .progress{height:8px;background:var(--card2);border-radius:99px;overflow:hidden;margin:10px 0 0;display:none}
 .progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--teal),var(--amber));border-radius:99px;transition:width .3s}
 

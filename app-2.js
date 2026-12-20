@@ -436,7 +436,7 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var APP_VERSION = "v26";
+var APP_VERSION = "v27";
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
 /* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
 function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
@@ -658,10 +658,27 @@ function addRide(name, arrayBuffer, meta){
   return true;
 }
 function setSync(kind, msg, btnLabel){
-  var bar = $("syncbar");
-  bar.className = "syncbar" + (kind ? " " + kind : "");
+  var bar = $("statusline");
+  if(bar) bar.className = "statusline" + (kind ? " " + kind : "");
   $("syncMsg").textContent = msg;
-  $("syncBtn").textContent = btnLabel || "読み込む";
+  var ss = $("sheetStatus");
+  if(ss) ss.textContent = msg;
+}
+/* ---------- 同期センター（シート） ---------- */
+var _sheetReturnFocus = null;
+function openSyncSheet(){
+  var wrap = $("syncSheetWrap");
+  if(!wrap || !wrap.classList.contains("hidden")) return;
+  _sheetReturnFocus = document.activeElement;
+  wrap.classList.remove("hidden");
+  var first = $("sheetDrive");
+  if(first) first.focus({ preventScroll: true });
+}
+function closeSyncSheet(){
+  var wrap = $("syncSheetWrap");
+  if(!wrap || wrap.classList.contains("hidden")) return;
+  wrap.classList.add("hidden");
+  if(_sheetReturnFocus && _sheetReturnFocus.focus) _sheetReturnFocus.focus({ preventScroll: true });
 }
 function setProgress(done, total){
   var p = $("progress");
@@ -1798,13 +1815,9 @@ function renderSettings(){
   '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">読み込んだライドはこの端末に保存され、次回からは開いた瞬間に表示されます。Driveの確認は、新しいファイルと変わったファイルだけを読み込む差分方式です。表示がおかしいときは、下のボタンで保存データを消して読み直してください（Driveのファイルは消えません）。</p>' +
   '<button type="button" class="btn btn-sub btn-block" id="clearCache">保存データを消して読み直す</button></div></section>' +
 
-  '<section><div class="sec-head"><h2>パソコンから取り込む（PCモード）</h2></div>' +
-  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">パソコンのChrome/Edgeで開くと、CA600をUSBでつないで最新ログをFITに変換し、Driveへ保存できます（Macは直接接続、Windowsはフォルダ経由が標準ドライバのまま使えます）。取り込んだライドはiPhoneでもそのまま見られます。</p>' +
-  '<button type="button" class="btn btn-sub btn-block" id="openPcMode">PCモードを開く</button></div></section>' +
-
-  '<section><div class="sec-head"><h2>ファイルから直接読む</h2></div>' +
-  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">Driveを使わなくても、FITファイルを直接選んで表示できます（複数選択OK）。</p>' +
-  '<button type="button" class="btn btn-sub btn-block" id="pickFiles">FITファイルを選ぶ</button></div></section>' +
+  '<section><div class="sec-head"><h2>同期</h2></div>' +
+  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">Driveの更新、CA600からの取り込み、PCモード、FITファイルの読み込みは、同期センターにまとめてあります。画面上部の状態行をタップしても開けます。</p>' +
+  '<button type="button" class="btn btn-sub btn-block" id="openSyncSheet">同期センターを開く</button></div></section>' +
 
   /* 初回セットアップガイド（折りたたみ） */
   '<details class="guide"><summary>初回セットアップガイド</summary>' +
@@ -1860,8 +1873,7 @@ function renderSettings(){
     showView("home");
     loadFromDrive(false);
   });
-  $("pickFiles").addEventListener("click", function(){ $("fileInput").click(); });
-  $("openPcMode").addEventListener("click", function(){ showView("pc"); window.scrollTo(0, 0); });
+  $("openSyncSheet").addEventListener("click", openSyncSheet);
   $("clearCache").addEventListener("click", function(){
     if(!window.confirm("この端末に保存したライド表示データを消して、Driveから読み直します。Driveのファイルは消えません。よろしいですか？")) return;
     idbAll().then(function(entries){
@@ -1924,8 +1936,16 @@ document.addEventListener("DOMContentLoaded", function(){
     if(!readConfig().cid){ showView("settings"); return; }
     loadFromDrive(false);
   }
-  $("syncBtn").addEventListener("click", function(ev){ ev.stopPropagation(); syncAction(); });
-  $("syncbar").addEventListener("click", syncAction);
+  $("syncOpen").addEventListener("click", function(ev){ ev.stopPropagation(); openSyncSheet(); });
+  $("statusline").addEventListener("click", openSyncSheet);
+  $("sheetClose").addEventListener("click", closeSyncSheet);
+  $("sheetBackdrop").addEventListener("click", closeSyncSheet);
+  document.addEventListener("keydown", function(ev){
+    if(ev.key === "Escape") closeSyncSheet();
+  });
+  $("sheetDrive").addEventListener("click", function(){ closeSyncSheet(); syncAction(); });
+  $("sheetPc").addEventListener("click", function(){ closeSyncSheet(); showView("pc"); window.scrollTo(0, 0); });
+  $("sheetFiles").addEventListener("click", function(){ closeSyncSheet(); $("fileInput").click(); });
   $("fileInput").addEventListener("change", function(ev){
     loadFiles(ev.target.files);
     ev.target.value = "";
@@ -1936,6 +1956,6 @@ document.addEventListener("DOMContentLoaded", function(){
   /* 設定済みなら、開いた瞬間にDriveから自動読み込み */
   if(readConfig().cid){
     if(cameBack || storedToken()) loadFromDrive(true);
-    else setSync("", "タップするとDriveから自動で読み込みます", "読み込む");
+    else setSync("", "「同期」からDriveを読み込めます", "同期");
   }
 });

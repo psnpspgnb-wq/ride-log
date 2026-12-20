@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 <style>
 /* 重要レイアウトはインラインでも保証（CDN遅延時も崩れない） */
 nav.tabs .in{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important}
@@ -40,19 +40,12 @@ nav.tabs button .ic svg{width:22px;height:22px;display:block}
 </header>
 
 <main class="wrap">
-  <div class="syncbar" id="syncbar">
-    <span class="dot"></span>
+  <div class="statusline" id="statusline">
+    <span class="dot" aria-hidden="true"></span>
     <span class="msg" id="syncMsg">読み込み中…</span>
-    <button id="syncBtn" type="button">読み込む</button>
+    <button id="syncOpen" type="button" aria-haspopup="dialog">同期 ›</button>
   </div>
   <div class="progress" id="progress"><i></i></div>
-
-    <div class="card" id="usbCard" style="display:none">
-    <p style="margin:0 0 6px;font-weight:700">CA600から取り込む</p>
-    <p class="usb-status" id="usbStatus" style="margin:0 0 10px;font-size:13px;opacity:.85">CA600をUSBでつないで、下のボタンを押してください。2回目からは、つなぐだけで自動で同期します。</p>
-    <button id="usbSyncBtn" class="primary-btn" type="button">CA600とつなぐ</button>
-    <details class="logbox"><summary>同期ログを見る</summary><pre id="usbLog" style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto;margin:8px 0 0;opacity:.85"></pre></details>
-  </div>
   <div id="view-home"></div>
   <div id="view-rides" class="hidden"></div>
   <div id="view-calendar" class="hidden"></div>
@@ -71,16 +64,36 @@ nav.tabs button .ic svg{width:22px;height:22px;display:block}
     <button type="button" data-view="settings"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span>設定</button>
   </div>
 </nav>
+<div class="sheet-wrap hidden" id="syncSheetWrap">
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="sheetTitle">同期</h2>
+      <button id="sheetClose" type="button" aria-label="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+    </div>
+    <p class="sheet-status" id="sheetStatus" role="status"></p>
+    <button class="btn btn-main btn-block sheet-act" id="sheetDrive" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3v4h-4"/></svg>Driveから更新する</button>
+    <div id="sheetUsb" style="display:none">
+      <button class="btn btn-sub btn-block sheet-act" id="usbSyncBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3"/><path d="M7 7h10v4a5 5 0 0 1-10 0Z"/><path d="M12 16v5"/></svg>CA600から取り込む</button>
+      <p class="usb-status" id="usbStatus">CA600をUSBでつないで、上のボタンを押してください。2回目からは、つなぐだけで自動で同期します。</p>
+      <details class="logbox"><summary>同期ログを見る</summary><pre id="usbLog" style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto;margin:8px 0 0;opacity:.85"></pre></details>
+    </div>
+    <button class="btn btn-sub btn-block sheet-act" id="sheetPc" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/></svg>PCモードを開く</button>
+    <button class="btn btn-sub btn-block sheet-act" id="sheetFiles" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/></svg>FITファイルを選ぶ</button>
+    <p class="sheet-note">CA600は2回目から、つなぐだけで自動で同期します。取り込んだライドはiPhoneでも見られます。</p>
+  </div>
+</div>
 <div class="toast" id="toast" role="status"></div>
 <noscript><p style="text-align:center;padding:20px">このアプリはJavaScriptが必要です。ブラウザの設定でJavaScriptを有効にしてください。</p></noscript>
 <input type="file" id="fileInput" multiple class="hidden" aria-label="FITファイルを選ぶ">
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app-1.js?v=26"></script>
-    <script src="app-2.js?v=26"></script>
-    <script src="app-4.js?v=26"></script>
-    <script src="app-3.js?v=26"></script>
-    <script src="app-5.js?v=26"></script>
+<script src="app-1.js?v=27"></script>
+    <script src="app-2.js?v=27"></script>
+    <script src="app-4.js?v=27"></script>
+    <script src="app-3.js?v=27"></script>
+    <script src="app-5.js?v=27"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").then((r)=>{r.update().catch(()=>{});}).catch(()=>{});});let swReloaded=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(swReloaded)return;swReloaded=true;try{if(sessionStorage.getItem("rl-sw-reloaded"))return;sessionStorage.setItem("rl-sw-reloaded","1");}catch(e){}location.reload();});}</script></body>
 </html>

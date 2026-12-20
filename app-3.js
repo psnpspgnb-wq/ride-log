@@ -20,6 +20,13 @@
     if(el){ el.textContent = msg; el.className = "usb-status" + (kind ? " " + kind : ""); }
     var pcEl = document.getElementById("pcStatus");
     if(pcEl){ pcEl.textContent = msg; pcEl.className = "usb-status" + (kind ? " " + kind : ""); }
+    /* 同期シートが閉じていても状態が分かるよう、状態行とシートにも反映する */
+    var sm = document.getElementById("syncMsg");
+    if(sm) sm.textContent = msg;
+    var ss = document.getElementById("sheetStatus");
+    if(ss) ss.textContent = msg;
+    var bar = document.getElementById("statusline");
+    if(bar) bar.className = "statusline" + (kind ? " " + kind : "");
   }
 
   /* ---------- MTP ---------- */
@@ -463,7 +470,7 @@
 
   function initUsb(){
     var btn = document.getElementById("usbSyncBtn");
-    var card = document.getElementById("usbCard");
+    var card = document.getElementById("sheetUsb");
     if(!btn || !card) return;
     if(!navigator.usb){ card.style.display = "none"; return; }
     card.style.display = "block";
@@ -482,7 +489,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v25（監査修理）");
+    slog("USB同期の版: v27（同期センター）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;
