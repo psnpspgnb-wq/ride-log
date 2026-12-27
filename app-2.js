@@ -436,7 +436,7 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var APP_VERSION = "v31";
+var APP_VERSION = "v32";
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
 /* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
 function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
@@ -734,12 +734,14 @@ function requestToken(cid, silent, done){
   var t = storedToken();
   if(t){ state.token = t; done(null); return; }
   if(silent){ done(new Error("自動ログインできませんでした")); return; }
+  /* prompt=consent を付けると、許可済みでも毎回承認画面が出る。
+     付けなければ、初回だけ承認し、次回からはGoogleのログイン状態が
+     生きていれば承認画面なしで戻ってくる */
   var url = "https://accounts.google.com/o/oauth2/v2/auth" +
     "?client_id=" + encodeURIComponent(cid) +
     "&redirect_uri=" + encodeURIComponent(redirectUri()) +
     "&response_type=token" +
-    "&scope=" + encodeURIComponent("https://www.googleapis.com/auth/drive") +
-    "&prompt=consent";
+    "&scope=" + encodeURIComponent("https://www.googleapis.com/auth/drive");
   location.href = url;
 }
 function driveFetch(url){
