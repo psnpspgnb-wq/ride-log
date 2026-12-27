@@ -29,6 +29,29 @@
     if(bar) bar.className = "statusline" + (kind ? " " + kind : "");
   }
 
+  /* 同期の進捗バー（状態行の下とシート内）。total<=0で隠す */
+  function setUsbProgress(done, total){
+    if(typeof setProgress === "function") setProgress(done, total);
+    var bar = document.getElementById("sheetProgress");
+    if(!bar) return;
+    if(total <= 0){ bar.style.display = "none"; return; }
+    bar.style.display = "block";
+    bar.firstElementChild.style.width = Math.round(done / total * 100) + "%";
+    if(done >= total) setTimeout(function(){ bar.style.display = "none"; }, 1200);
+  }
+
+  /* 取り込み済み記録: 詳細入り変換版がDriveにあると確認済みのライド名。
+     次回からDrive確認も機器からの読み取りもせず、新しいライドだけを処理する */
+  var SYNCED_KEY = "ridelog.ca600Synced.v1";
+  function loadSyncedRecord(){
+    try{ return JSON.parse(localStorage.getItem(SYNCED_KEY) || "{}") || {}; }
+    catch(e){ return {}; }
+  }
+  function markSynced(record, fitName){
+    record[fitName] = 1;
+    try{ localStorage.setItem(SYNCED_KEY, JSON.stringify(record)); }catch(e){}
+  }
+
   /* ---------- MTP ---------- */
   var MTP = {
     device: null, epIn: 0, epOut: 0, txn: 0, session: 1, buf: new Uint8Array(0),
@@ -389,10 +412,14 @@
     if(syncing) return;
     syncing = true;
     var cfg = readConfig();
-    setUsbStatus("CA600と通信しています…");
+    var btn = document.getElementById("usbSyncBtn");
+    if(btn) btn.disabled = true;
+    setUsbProgress(0, 0);
+    setUsbStatus("CA600と通信しています…（ケーブルを抜かないでください）");
     slog("--- 同期開始 ---");
     MTP.open(device).then(function(){
       slog("接続OK");
+      setUsbStatus("CA600のファイル一覧を確認しています…（ケーブルを抜かないでください）");
       return MTP.storageId();
     }).then(function(sid){
       return findRideFiles(sid);
@@ -400,31 +427,49 @@
       var fits = files.fits.filter(function(f){ return /\.fit$/i.test(f.name); });
       var dbs = files.dbs.filter(function(f){ return /\.db$/i.test(f.name); });
       slog("FITファイル: " + fits.length + "件 / ログ(.db): " + dbs.length + "件");
-      if(!fits.length && !dbs.length){ setUsbStatus("CA600にライドの記録が見つかりませんでした", "err"); return null; }
+      if(!fits.length && !dbs.length){ setUsbStatus("CA600にライドの記録が見つかりませんでした。取り外して大丈夫です", "err"); return null; }
+      setUsbStatus("Driveと照合しています…（ケーブルを抜かないでください）");
       return driveListNames(cfg.folder).then(function(existing){
-        var todo = [];
-        fits.forEach(function(f){ if(!existing[f.name]) todo.push({ name: f.name, handle: f.handle, db: false }); });
+        var record = loadSyncedRecord();
+        var todo = [], skipped = 0;
+        var dbNames = {};
+        dbs.forEach(function(f){ dbNames[f.name.replace(/\.db$/i, ".fit")] = true; });
+        /* .dbがあるライドは詳細入り変換版を優先し、純正FITは使わない */
+        fits.forEach(function(f){
+          if(dbNames[f.name]) return;
+          if(!existing[f.name]) todo.push({ name: f.name, handle: f.handle, db: false });
+          else skipped++;
+        });
         dbs.forEach(function(f){
           var fitName = f.name.replace(/\.db$/i, ".fit");
           if(!existing[fitName]) todo.push({ name: fitName, handle: f.handle, db: true, src: f.name });
+          else if(record[fitName]) skipped++;   /* 確認済み: Drive確認も読み取りもしない */
           else todo.push({ name: fitName, handle: f.handle, db: true, src: f.name, updateId: existing[fitName].id });
         });
+        /* 新しい順に処理する（途中で止まっても最新が先に入る） */
+        todo.sort(function(a, b){ return a.name < b.name ? 1 : (a.name > b.name ? -1 : 0); });
         var nNew = todo.filter(function(f){ return !f.updateId; }).length;
-        slog("未アップロード: " + nNew + "件 / 詳細化チェック: " + (todo.length - nNew) + "件");
-        if(!todo.length){ setUsbStatus("新しいライドはありませんでした", "ok"); return null; }
-        var chain = Promise.resolve(), done = 0;
-        todo.forEach(function(f){
+        slog("新しいライド: " + nNew + "件 / 詳細化チェック: " + (todo.length - nNew) + "件 / 取り込み済みで省略: " + skipped + "件");
+        if(!todo.length){
+          setUsbStatus("新しいライドはありませんでした。取り外して大丈夫です", "ok");
+          toast("新しいライドはありませんでした");
+          return null;
+        }
+        setUsbProgress(0, todo.length);
+        var chain = Promise.resolve(), done = 0, failed = 0, checked = 0;
+        todo.forEach(function(f, idx){
           chain = chain.then(function(){
             if(!f.updateId) return false;
             /* 既にあるFITが詳細入りの変換版なら何もしない。
                CA600純正FIT（詳細なし）なら、変換版で置き換える */
+            setUsbStatus("同期中 " + (idx + 1) + "/" + todo.length + "件：Driveの既存ファイルを確認中…（ケーブルを抜かないでください）");
             return driveHasPedalingDetail(f.updateId).then(function(has){
-              if(has) slog(f.name + " は詳細入りのためスキップ");
+              if(has){ slog(f.name + " は詳細入りのためスキップ"); markSynced(record, f.name); }
               return has;
             });
           }).then(function(skip){
-            if(skip) return null;
-            setUsbStatus((f.db ? "変換してアップロード中… " : "アップロード中… ") + (done + 1) + " / " + todo.length + "（" + f.name + "）");
+            if(skip){ checked++; setUsbProgress(idx + 1, todo.length); return null; }
+            setUsbStatus("同期中 " + (idx + 1) + "/" + todo.length + "件：" + (f.db ? "読み取り・変換中…" : "読み取り中…") + "（ケーブルを抜かないでください）");
             return MTP.getObject(f.handle).then(function(bytes){
               slog((f.src || f.name) + " 取得 " + bytes.length + "バイト");
               if(!f.db) return bytes;
@@ -433,31 +478,47 @@
                 return fitBytes;
               });
             }).then(function(bytes){
+              setUsbStatus("同期中 " + (idx + 1) + "/" + todo.length + "件：Driveへアップロード中…（ケーブルを抜かないでください）");
               return f.updateId ? driveUpdate(f.updateId, bytes) : driveUpload(cfg.folder, f.name, bytes);
             }).then(function(){
-              done++; slog(f.name + (f.updateId ? " 詳細版に置き換え完了" : " アップロード完了"));
+              done++;
+              if(f.db) markSynced(record, f.name);
+              slog(f.name + (f.updateId ? " 詳細版に置き換え完了" : " アップロード完了"));
+              setUsbProgress(idx + 1, todo.length);
             });
           }).catch(function(err){
+            failed++;
             slog(f.name + " で失敗: " + (err && err.message ? err.message : err));
+            setUsbProgress(idx + 1, todo.length);
           });
         });
         return chain.then(function(){
-          setUsbStatus(done + "件のライドをDriveにアップロードしました", "ok");
-          loadFromDrive(true);
+          var msg;
+          if(done > 0) msg = "完了：" + done + "件のライドを取り込みました。ケーブルを取り外して大丈夫です";
+          else if(failed > 0) msg = "取り込みに失敗しました（" + failed + "件）。ケーブルを取り外して大丈夫です。次回つないだときに再試行します";
+          else msg = "新しいライドはありませんでした。ケーブルを取り外して大丈夫です";
+          if(failed > 0 && done > 0) msg += "（失敗" + failed + "件は次回再試行します）";
+          setUsbStatus(msg, failed && !done ? "err" : "ok");
+          toast(done > 0 ? done + "件のライドを取り込みました" : msg);
+          if(done > 0) loadFromDrive(true);
         });
       });
     }).catch(function(err){
       slog("エラー: " + (err && err.message ? err.message : err));
       var winHint = /Windows/.test(navigator.userAgent || "") && !(err && err.auth)
         ? " Windows標準ドライバでは直接接続できない場合があります。PCモードの「フォルダから取り込む」を使ってください。" : "";
-      setUsbStatus("同期できませんでした：" + (err && err.message ? err.message : "不明なエラー") + winHint, "err");
+      setUsbStatus("同期できませんでした：" + (err && err.message ? err.message : "不明なエラー") + "。ケーブルを取り外して大丈夫です" + winHint, "err");
+      setUsbProgress(0, 0);
       if(err && err.auth){
         /* 再ログインへ。戻ってきたら、つながっているCA600で自動で再開する */
         setTimeout(function(){ requestToken(cfg.cid, false, function(){}); }, 1200);
       }
     }).then(function(){
       return MTP.close().catch(function(){});
-    }).then(function(){ syncing = false; });
+    }).then(function(){
+      syncing = false;
+      if(btn) btn.disabled = false;
+    });
   }
 
   function ensureTokenThenSync(device){
@@ -489,7 +550,7 @@
       slog("USB接続を検知");
       ensureTokenThenSync(ev.device);
     });
-    slog("USB同期の版: v28（ミニマル仕上げ）");
+    slog("USB同期の版: v31（差分取り込み・進捗表示）");
     navigator.usb.getDevices().then(function(devices){
       slog("許可済み機器: " + devices.length + "件");
       if(!devices.length) return;

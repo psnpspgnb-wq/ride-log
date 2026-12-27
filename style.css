@@ -44,7 +44,10 @@ header.hero.compact .hero-stats{display:none}
 button.hstat{color:#fff;text-align:left;font:inherit;cursor:pointer}
 button.hstat .lab::after{content:" ›";opacity:.85;font-weight:900}
 .hstat .sub{white-space:nowrap}
-.hero-stats{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:10px;margin-top:18px}
+.hero-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:18px}
+.hstat{min-width:0}
+.hstat .lab{white-space:nowrap}
+.hstat .val{white-space:nowrap}
 .hstat{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:12px 14px;backdrop-filter:blur(4px)}
 .hstat .lab{font-size:11px;opacity:.85;font-weight:700}
 .hstat .val{font-family:"Zen Maru Gothic",sans-serif;font-size:30px;font-weight:900;line-height:1.15}
@@ -77,6 +80,8 @@ button.hstat .lab::after{content:" ›";opacity:.85;font-weight:900}
 .sheet-act svg{width:20px;height:20px;flex:none}
 .sheet .usb-status{margin:8px 0 0}
 .sheet-note{color:var(--sub);font-size:12.5px;line-height:1.7;margin:14px 0 0}
+.sheet-progress{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0 2px;display:none}
+.sheet-progress i{display:block;height:100%;width:0;background:var(--btn);border-radius:99px;transition:width .3s ease}
 .progress{height:8px;background:var(--card2);border-radius:99px;overflow:hidden;margin:10px 0 0;display:none}
 .progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--teal),var(--amber));border-radius:99px;transition:width .3s}
 
