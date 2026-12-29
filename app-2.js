@@ -436,7 +436,7 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var APP_VERSION = "v32";
+var APP_VERSION = "v33";
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
 /* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
 function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
@@ -625,6 +625,41 @@ function dedupeRides(){
   state.rides.sort(function(x,y){ return y.a.startT - x.a.startT; });
 }
 
+/* 端末内データ（IndexedDB・キャッシュ）が容量不足時にブラウザに
+   自動削除されないよう、永続化をリクエストする（PWAの標準作法）。
+   許可はブラウザの判断で、ホーム画面追加や利用頻度で決まる。
+   断られても動作は変わらず、消えた場合はDriveから読み直せる */
+var _persistAsked = false;
+function ensurePersistentStorage(){
+  if(_persistAsked) return;
+  _persistAsked = true;
+  if(!navigator.storage || !navigator.storage.persist) { state._persisted = null; return; }
+  var check = navigator.storage.persisted ? navigator.storage.persisted() : Promise.resolve(false);
+  check.then(function(already){
+    if(already) return true;
+    return navigator.storage.persist();
+  }).then(function(granted){
+    state._persisted = !!granted;
+    updateStorageStatus();
+  }).catch(function(){ state._persisted = null; });
+}
+function updateStorageStatus(){
+  var el = document.getElementById("storageStatus");
+  if(!el) return;
+  var base;
+  if(state._persisted === true) base = "端末内データの保護：永続化済みです。容量不足でもブラウザに自動削除されません。";
+  else if(state._persisted === false) base = "端末内データの保護：未永続化です。容量不足のときにブラウザが消す場合があります（消えてもDriveから読み直せます）。ホーム画面に追加して使い続けると、永続化されやすくなります。";
+  else base = "端末内データの保護：このブラウザでは確認できません。消えた場合はDriveから読み直せます。";
+  el.textContent = base;
+  if(navigator.storage && navigator.storage.estimate){
+    navigator.storage.estimate().then(function(est){
+      if(est && est.usage != null){
+        el.textContent = base + " 現在の使用量は約" + Math.max(1, Math.round(est.usage / 1048576)) + "MBです。";
+      }
+    }).catch(function(){});
+  }
+}
+
 function loadCacheIntoState(){
   return idbAll().then(function(entries){
     var valid = entries.filter(function(e){ return e && e.ver === CACHE_VER && e.a && e.recs; });
@@ -633,6 +668,7 @@ function loadCacheIntoState(){
     state.rides = valid.map(rideFromEntry);
     dedupeRides();
     renderAll();
+    ensurePersistentStorage();
     setSync("ok", rideCountText(), "Driveから更新");
     return valid.length;
   }).catch(function(){ state._ready = true; renderAll(); return 0; });
@@ -1814,7 +1850,8 @@ function renderSettings(){
   '</div></section>' +
 
   '<section><div class="sec-head"><h2>端末内の保存データ</h2></div>' +
-  '<div class="card"><p style="margin:0 0 14px;font-size:14px;line-height:1.8">読み込んだライドはこの端末に保存され、次回からは開いた瞬間に表示されます。Driveの確認は、新しいファイルと変わったファイルだけを読み込む差分方式です。表示がおかしいときは、下のボタンで保存データを消して読み直してください（Driveのファイルは消えません）。</p>' +
+  '<div class="card"><p style="margin:0 0 10px;font-size:14px;line-height:1.8">読み込んだライドはこの端末に保存され、次回からは開いた瞬間に表示されます。Driveの確認は、新しいファイルと変わったファイルだけを読み込む差分方式です。表示がおかしいときは、下のボタンで保存データを消して読み直してください（Driveのファイルは消えません）。</p>' +
+  '<p id="storageStatus" style="margin:0 0 14px;font-size:13px;line-height:1.8;color:var(--sub)">端末内データの保護：確認中…</p>' +
   '<button type="button" class="btn btn-sub btn-block" id="clearCache">保存データを消して読み直す</button></div></section>' +
 
   '<section><div class="sec-head"><h2>同期</h2></div>' +
@@ -1876,6 +1913,8 @@ function renderSettings(){
     loadFromDrive(false);
   });
   $("openSyncSheet").addEventListener("click", openSyncSheet);
+  ensurePersistentStorage();
+  updateStorageStatus();
   $("clearCache").addEventListener("click", function(){
     if(!window.confirm("この端末に保存したライド表示データを消して、Driveから読み直します。Driveのファイルは消えません。よろしいですか？")) return;
     idbAll().then(function(entries){
