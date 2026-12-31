@@ -436,7 +436,7 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var APP_VERSION = "v36";
+var APP_VERSION = "v37";
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
 /* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
 function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
@@ -1559,7 +1559,7 @@ function openDetail(id){
 var PZ_LABELS = ["ゆっくり", "ほどほど", "しっかり", "きつい", "かなりきつい", "全力", "スプリント"];
 var PZ_COLORS = ["#7fd1c8", "#35b5ac", "#12806f", "#c47a05", "#e07b2a", "#ff5a50", "#d63a30"];
 var HZ_LABELS = ["ゆっくり", "ほどほど", "しっかり", "きつい", "全力"];
-var HZ_COLORS = ["#7fb8d9", "#1f7ac0", "#6d4fc2", "#c92a63", "#a31e4e"];
+var HZ_COLORS = ["#7fb8d9", "#1f7ac0", "#6d4fc2", "#b83a6b", "#a31e4e"];
 function fmtMinSec(sec){
   if(!sec) return "0分";
   var m = Math.round(sec / 60);
@@ -1752,7 +1752,7 @@ function renderDetail(){
   var metrics = [
     { key: "speed", label: "速さ", unit: "km/h", color: "#c47a05", dec: 1, conv: function(v){ return v * 3.6; } },
     { key: "power", label: "パワー", unit: "W", color: "#ff5a50", dec: 0, conv: null },
-    { key: "hr", label: "心拍", unit: "bpm", color: "#c92a63", dec: 0, conv: null },
+    { key: "hr", label: "心拍", unit: "bpm", color: "#b83a6b", dec: 0, conv: null },
     { key: "cad", label: "ケイデンス", unit: "rpm", color: "#1f7ac0", dec: 0, conv: null },
     { key: "eff", label: "ペダリング効率", unit: "%", color: "#12806f", dec: 0, conv: null }
   ].filter(function(mt){

@@ -89,7 +89,7 @@ header.hero.compact .hero-stats{display:none}
 .sheet-progress{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0 2px;display:none}
 .sheet-progress i{display:block;height:100%;width:0;background:var(--btn);border-radius:99px;transition:width .3s ease}
 .progress{height:8px;background:var(--card2);border-radius:99px;overflow:hidden;margin:10px 0 0;display:none}
-.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--teal),var(--amber));border-radius:99px;transition:width .3s}
+.progress i{display:block;height:100%;width:0;background:var(--teal);border-radius:99px;transition:width .3s}
 
 section{margin:22px 0}
 .sec-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:12px}
@@ -129,9 +129,7 @@ section{margin:22px 0}
 .months{display:flex;align-items:flex-end;gap:8px;height:150px;padding-top:8px}
 .month{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
 .month .bar{width:100%;max-width:44px;border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,#2bb3a7,var(--teal));min-height:4px;position:relative}
-.month.now .bar{background:linear-gradient(180deg,#e8a33d,var(--amber))}
-.months.tss .bar{background:linear-gradient(180deg,#ff8a7a,#ff5a50)}
-.months.tss .month.now .bar{background:linear-gradient(180deg,#e8a33d,var(--amber))}
+.month.now .bar{background:linear-gradient(180deg,#ff8a7a,#ff5a50)}
 .month .km{font-size:11px;font-weight:900}
 .month .lab{font-size:11px;color:var(--sub);font-weight:700}
 
@@ -194,7 +192,7 @@ section{margin:22px 0}
 .balcap .br{color:var(--coral)}
 .effort{display:flex;gap:6px;margin:10px 0 6px}
 .effort i{flex:1;height:12px;border-radius:99px;background:var(--card2);border:1px solid var(--line)}
-.effort i.on{background:linear-gradient(90deg,#2bb3a7,var(--amber));border-color:transparent}
+.effort i.on{background:var(--teal);border-color:transparent}
 
 /* 設定 */
 .field{margin-bottom:16px}
