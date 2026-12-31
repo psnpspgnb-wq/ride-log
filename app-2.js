@@ -436,7 +436,7 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var APP_VERSION = "v34";
+var APP_VERSION = "v35";
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
 /* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
 function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
@@ -1221,36 +1221,72 @@ function renderSummary(){
   var totalH = rides.reduce(function(s,r){ return s + (r.a.timerTime||0); },0)/3600;
   var totalAsc = rides.reduce(function(s,r){ return s + (r.a.ascent||0); },0);
   var html = '<section><div class="sec-head"><h2>全期間のまとめ</h2></div>';
-  html += '<div class="tiles">' +
-    '<div class="tile"><b>' + totalKm.toLocaleString("ja-JP",{minimumFractionDigits:1,maximumFractionDigits:1}) + '<small> km</small></b><span>総距離</span></div>' +
-    '<div class="tile"><b>' + fmt1(totalH) + '<small> 時間</small></b><span>走行時間</span></div>' +
-    '<div class="tile"><b>' + fmtInt(totalAsc) + '<small> m</small></b><span>獲得標高</span></div>' +
-    '<div class="tile"><b>' + rides.length + '<small> 回</small></b><span>ライド</span></div></div>';
+  /* 今年と昨年の同期間比較 */
+  var nowD = new Date();
+  function kmBetween(from, to){ return sumKm(rides.filter(function(r){ return r.a.startT >= from && r.a.startT < to; })); }
+  var thisYearKm = kmBetween(new Date(nowD.getFullYear(),0,1).getTime(), nowD.getTime() + 86400000);
+  var lastYearKm = kmBetween(new Date(nowD.getFullYear()-1,0,1).getTime(),
+    new Date(nowD.getFullYear()-1, nowD.getMonth(), nowD.getDate()).getTime() + 86400000);
+  var deltaKm = thisYearKm - lastYearKm;
+  var deltaPct = lastYearKm > 0 ? deltaKm / lastYearKm * 100 : null;
+  var deltaHTML = lastYearKm > 0
+    ? '<span class="kpi-delta ' + (deltaKm >= 0 ? "up" : "down") + '">今年 ' + fmt1(thisYearKm) + 'km（昨年同期間比 ' +
+      (deltaKm >= 0 ? "+" : "") + fmt1(deltaKm) + 'km' + (deltaPct !== null ? "・" + (deltaPct >= 0 ? "+" : "") + fmt1(deltaPct) + "%" : "") + '）</span>'
+    : "";
+  html += '<div class="card dash-card"><div class="hero-main">' +
+    '<div class="hero-big"><span class="lab">総距離</span>' +
+    '<span class="val num">' + fmtInt(totalKm) + '<small> km</small></span>' + deltaHTML + '</div>' +
+    '<div class="hero-side">' +
+    '<div class="hside"><span class="lab">走行時間</span><span class="val num">' + fmtInt(totalH) + '<small> 時間</small></span></div>' +
+    '<div class="hside"><span class="lab">獲得標高</span><span class="val num">' + fmtInt(totalAsc) + '<small> m</small></span></div>' +
+    '<div class="hside"><span class="lab">ライド</span><span class="val num">' + rides.length + '<small> 回</small></span></div>' +
+    '</div></div></div>';
+  /* 直近26週の活動ヒートマップ */
+  var dayKm = {};
+  rides.forEach(function(r){ var d = new Date(r.a.startT);
+    var k = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+    dayKm[k] = (dayKm[k] || 0) + (r.a.distance || 0) / 1000; });
+  var heatMon = new Date(nowD); heatMon.setHours(0,0,0,0);
+  heatMon.setDate(heatMon.getDate() - ((nowD.getDay() + 6) % 7) - 25 * 7);
+  var heatCells = "";
+  for(var hw = 0; hw < 26; hw++){
+    for(var hd = 0; hd < 7; hd++){
+      var hdate = new Date(heatMon); hdate.setDate(heatMon.getDate() + hw * 7 + hd);
+      if(hdate > nowD){ heatCells += '<i style="visibility:hidden"></i>'; continue; }
+      var hkm = dayKm[hdate.getFullYear() + "-" + hdate.getMonth() + "-" + hdate.getDate()] || 0;
+      var lvl = hkm >= 60 ? "l3" : hkm >= 30 ? "l2" : hkm > 0 ? "l1" : "";
+      heatCells += '<i class="' + lvl + '" title="' + (hdate.getMonth()+1) + "/" + hdate.getDate() + " " + fmt1(hkm) + 'km"></i>';
+    }
+  }
+  html += '<div class="card dash-card"><h3 class="sum-h">直近26週の活動</h3>' +
+    '<div class="heat" aria-label="直近26週の走行ヒートマップ">' + heatCells + '</div>' +
+    '<div class="heat-legend">少 <i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i> 多（60km以上）</div></div>';
   /* 年別 */
   var years = {};
   rides.forEach(function(r){ var y = new Date(r.a.startT).getFullYear(); (years[y] = years[y] || []).push(r); });
   var ykeys = Object.keys(years).sort();
   var maxKm = Math.max.apply(null, ykeys.map(function(y){ return sumKm(years[y]); }));
-  html += '<h3 class="sum-h">月ごとの距離（年別）</h3>' + monthlyChartHTML(years, ykeys);
-  html += '<h3 class="sum-h">年ごとの距離</h3>';
+  html += '<div class="card dash-card"><h3 class="sum-h">月ごとの距離（年別）</h3>' + monthlyChartHTML(years, ykeys) + '</div>';
+  html += '<div class="card dash-card"><h3 class="sum-h">年ごとの距離</h3>';
   ykeys.forEach(function(y){
     var km = sumKm(years[y]);
     html += '<div class="yrow"><span class="y">' + y + '</span><span class="bar"><span class="fill" style="width:' +
-      Math.max(2, km/maxKm*100) + '%"></span></span><span class="v num">' + years[y].length + '回・' + fmt1(km) + 'km</span></div>';
+      Math.max(2, km/maxKm*100) + '%;' + (Number(y) === nowD.getFullYear() ? "background:var(--coral)" : "") + '"></span></span><span class="v num">' + years[y].length + '回・' + fmt1(km) + 'km</span></div>';
   });
+  html += '</div>';
   /* マイルストーン */
   var cum = 0, miles = [];
   asc.forEach(function(r){ cum += (r.a.distance||0)/1000; while(cum >= (miles.length+1)*1000){ miles.push({km:(miles.length+1)*1000, d:new Date(r.a.startT)}); } });
   if(miles.length){
-    html += '<h3 class="sum-h">累計の節目</h3><div class="miles">' + miles.map(function(m){
+    html += '<div class="card dash-card"><h3 class="sum-h">累計の節目</h3><div class="miles">' + miles.map(function(m){
       return '<span class="mile">' + fmtInt(m.km) + 'km<br><small>' + m.d.getFullYear() + '/' + (m.d.getMonth()+1) + '/' + m.d.getDate() + '</small></span>';
-    }).join("") + '</div>';
+    }).join("") + '</div></div>';
   }
   /* 記録 */
   function rec(label, r, val){
     if(!r) return "";
     var d = new Date(r.a.startT);
-    return '<div class="kv"><span class="k">' + label + '</span><span class="v num">' + val +
+    return '<div class="rec-tile"><span class="k">' + label + '</span><span class="v num">' + val +
       ' <small>' + d.getFullYear() + '/' + (d.getMonth()+1) + '/' + d.getDate() + '</small></span></div>';
   }
   function bestBy(key, filter){
@@ -1258,7 +1294,7 @@ function renderSummary(){
     if(!v.length) return null;
     return v.reduce(function(m,r){ return r.a[key] > m.a[key] ? r : m; });
   }
-  html += '<h3 class="sum-h">記録</h3>';
+  html += '<div class="card dash-card"><h3 class="sum-h">記録</h3><div class="rec-tiles">';
   html += rec("最長ライド", bestBy("distance"), fmtKm(bestBy("distance") ? bestBy("distance").a.distance : null) + " km");
   html += rec("最大のぼり", bestBy("ascent"), fmtInt(bestBy("ascent") ? bestBy("ascent").a.ascent : null) + " m");
   html += rec("最長走行時間", bestBy("timerTime"), fmtDur(bestBy("timerTime") ? bestBy("timerTime").a.timerTime : null));
@@ -1275,8 +1311,8 @@ function renderSummary(){
   var wks = Object.keys(weekSet).map(Number).sort(function(a,b){ return a-b; });
   var bestStreak = 0, cur = 0;
   for(var i=0;i<wks.length;i++){ cur = (i && wks[i]-wks[i-1] === 7*86400000) ? cur+1 : 1; if(cur>bestStreak) bestStreak = cur; }
-  html += rec("週連続ライド（最長）", null, "") ;
-  html += '<div class="kv"><span class="k">週連続ライド（最長）</span><span class="v num">' + bestStreak + ' <small>週</small></span></div>';
+  html += '<div class="rec-tile"><span class="k">週連続ライド（最長）</span><span class="v num">' + bestStreak + ' <small>週</small></span></div>';
+  html += '</div></div>';
   /* 定番コース */
   var courses = {};
   rides.forEach(function(r){
@@ -1285,14 +1321,14 @@ function renderSummary(){
     (courses[k] = courses[k] || []).push(r);
   });
   var ckeys = Object.keys(courses).sort(function(a,b){ return courses[b].length - courses[a].length; }).slice(0,5);
-  html += '<h3 class="sum-h">よく走る距離帯</h3>';
+  html += '<div class="card dash-card"><h3 class="sum-h">よく走る距離帯</h3>';
   ckeys.forEach(function(k){
     var rs = courses[k];
     var avgSp = medianOf(rs.map(function(r){ return r.a.avgSpeed ? r.a.avgSpeed * 3.6 : null; }));
     html += '<div class="kv"><span class="k">約' + k + 'kmコース</span><span class="v num">' + rs.length + '回 <small>平均速度 ' + fmt1(avgSp) + ' km/h</small></span></div>';
   });
   /* 年ごとの調子 */
-  html += '<h3 class="sum-h">年ごとの調子（中央値）</h3>';
+  html += '</div><div class="card dash-card"><h3 class="sum-h">年ごとの調子（中央値）</h3>';
   var oneSidedRides = rides.filter(function(r){ return r.a.oneSided; });
   if(oneSidedRides.length){
     var firstOne = oneSidedRides.slice().sort(function(x, y){ return x.a.startT - y.a.startT; })[0];
@@ -1308,7 +1344,7 @@ function renderSummary(){
       fmtInt(medianOf(rs.map(function(r){ return r.a.avgHr; }))) + ' bpm / ' +
       fmt1(medianOf(rs.map(function(r){ return r.a.avgSpeed ? r.a.avgSpeed * 3.6 : null; }))) + ' km/h</span></div>';
   });
-  html += '<p class="sum-note">1km未満のテスト記録は集計から除いています。</p>';
+  html += '</div><p class="sum-note">1km未満のテスト記録は集計から除いています。</p>';
   html += '</section>';
   root.innerHTML = html;
   Array.prototype.forEach.call(root.querySelectorAll(".mlegend button"), function(b){
@@ -1961,11 +1997,15 @@ function showView(view, opts){
   var hero = document.querySelector("header.hero");
   if(hero) hero.classList.toggle("compact", view !== "home");
   var currentTab = view === "detail" ? (state._prevView || "home") : (view === "pc" ? "settings" : view);
-  Array.prototype.forEach.call(document.querySelectorAll("nav.tabs button"), function(b){
+  var tabIndex = 0;
+  Array.prototype.forEach.call(document.querySelectorAll("nav.tabs button"), function(b, i){
     var on = b.getAttribute("data-view") === currentTab;
+    if(on) tabIndex = i;
     b.classList.toggle("on", on);
     if(on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
+  var ind = $("tabInd");
+  if(ind) ind.style.transform = "translateX(calc(" + tabIndex + " * (100% + 2px)))";
   if(view === "rides" && state._ridesDirty) renderRides();
   if(view === "calendar") renderCalendar();
   if(view === "summary") renderSummary();
