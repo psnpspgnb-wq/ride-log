@@ -436,7 +436,7 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var APP_VERSION = "v35";
+var APP_VERSION = "v36";
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
 /* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
 function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
@@ -925,7 +925,7 @@ function effortOf(a){
 }
 function thumbSVG(recs){
   var pts = recs.filter(function(r){ return isNum(r.lat) && isNum(r.lon); });
-  if(pts.length < 2) return '<svg viewBox="0 0 100 100" aria-hidden="true"><text x="50" y="55" text-anchor="middle" font-size="11" fill="#8aa79f">GPSなし</text></svg>';
+  if(pts.length < 2) return '<svg viewBox="0 0 100 100" aria-hidden="true"><text x="50" y="55" text-anchor="middle" font-size="11" fill="#93a5b5">GPSなし</text></svg>';
   var step = Math.max(1, Math.floor(pts.length / 220));
   var sel = pts.filter(function(_, i){ return i % step === 0; });
   var lats = sel.map(function(r){ return r.lat; }), lons = sel.map(function(r){ return r.lon; });
@@ -940,7 +940,7 @@ function thumbSVG(recs){
   var s = P(sel[0]), e = P(sel[sel.length - 1]);
   return '<svg viewBox="0 0 100 100" aria-hidden="true">' +
     '<path d="' + d + '" fill="none" stroke="#0d6e69" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '<circle cx="' + s[0] + '" cy="' + s[1] + '" r="4.4" fill="#2fbf71" stroke="#fff" stroke-width="1.8"/>' +
+    '<circle cx="' + s[0] + '" cy="' + s[1] + '" r="4.4" fill="#12806f" stroke="#fff" stroke-width="1.8"/>' +
     '<circle cx="' + e[0] + '" cy="' + e[1] + '" r="4.4" fill="#ff5a50" stroke="#fff" stroke-width="1.8"/></svg>';
 }
 function rideCardHTML(r, isLatest){
@@ -1167,7 +1167,7 @@ function medianOf(arr){
 }
 
 /* 月別距離の折れ線（年ごとに比較） */
-var MONTH_COLORS = ["#8a94a6","#e08a3c","#3c8ae0","#2f9e6e","#b45fd0","#e04c6a","#35b5ac"];
+var MONTH_GREYS = ["#93a5b5","#aebccb","#c3cfdb","#d3dce5"];
 var monthChartOff = {};
 function monthlyChartHTML(years, ykeys){
   var W = 640, H = 320, padL = 52, padR = 14, padT = 14, padB = 38;
@@ -1175,7 +1175,8 @@ function monthlyChartHTML(years, ykeys){
   var series = ykeys.map(function(y, yi){
     var months = new Array(12).fill(0);
     years[y].forEach(function(r){ months[new Date(r.a.startT).getMonth()] += (r.a.distance||0)/1000; });
-    return { year: y, months: months, color: MONTH_COLORS[yi % MONTH_COLORS.length] };
+    var age = ykeys.length - 1 - yi;
+    return { year: y, months: months, color: age === 0 ? "#0d6e69" : MONTH_GREYS[Math.min(age - 1, MONTH_GREYS.length - 1)] };
   });
   var maxV = 0;
   series.forEach(function(sr){ sr.months.forEach(function(v){ if(v > maxV) maxV = v; }); });
@@ -1556,9 +1557,9 @@ function openDetail(id){
 
 /* ---------- 詳細ダッシュボード用ヘルパー ---------- */
 var PZ_LABELS = ["ゆっくり", "ほどほど", "しっかり", "きつい", "かなりきつい", "全力", "スプリント"];
-var PZ_COLORS = ["#7fd1c8", "#2fbf71", "#9acd32", "#f2c41d", "#f28c1d", "#ff5a50", "#c2185b"];
+var PZ_COLORS = ["#7fd1c8", "#35b5ac", "#12806f", "#c47a05", "#e07b2a", "#ff5a50", "#d63a30"];
 var HZ_LABELS = ["ゆっくり", "ほどほど", "しっかり", "きつい", "全力"];
-var HZ_COLORS = ["#7fb8d9", "#2b8fd9", "#7c5cd6", "#e5488c", "#c2185b"];
+var HZ_COLORS = ["#7fb8d9", "#1f7ac0", "#6d4fc2", "#c92a63", "#a31e4e"];
 function fmtMinSec(sec){
   if(!sec) return "0分";
   var m = Math.round(sec / 60);
@@ -1638,12 +1639,12 @@ function renderDetail(){
   html += '<div id="map"></div>';
   html += '<div class="bigstats">' +
     bstat("#0d6e69", "走った距離", fmtKm(a.distance), "km", "") +
-    bstat("#2b8fd9", "走った時間", fmtDur(a.timerTime), "", "休憩をのぞいた時間") +
-    bstat("#f2a81d", "平均の速さ", fmt1(a.avgSpeed ? a.avgSpeed * 3.6 : null), "km/h",
+    bstat("#1f7ac0", "走った時間", fmtDur(a.timerTime), "", "休憩をのぞいた時間") +
+    bstat("#c47a05", "平均の速さ", fmt1(a.avgSpeed ? a.avgSpeed * 3.6 : null), "km/h",
         "最高 " + fmt1(a.maxSpeed ? a.maxSpeed * 3.6 : null) + " km/h" +
         ((a.maxSpeedRaw && a.maxSpeed && (a.maxSpeedRaw - a.maxSpeed) * 3.6 >= 5)
           ? "（瞬間最大 " + fmt1(a.maxSpeedRaw * 3.6) + " は1秒の跳ねのため除く）" : "")) +
-    bstat("#7c5cd6", "のぼった高さ", fmtInt(a.ascent), "m", "坂を全部あわせた高さ") +
+    bstat("#6d4fc2", "のぼった高さ", fmtInt(a.ascent), "m", "坂を全部あわせた高さ") +
     '</div>';
 
   /* 高さのグラフ */
@@ -1651,7 +1652,7 @@ function renderDetail(){
   if(altSeries){
     html += '<section style="margin-top:6px"><div class="card mini"><h3>コースの高さ</h3>' +
       '<p class="cap">横が進んだ距離、縦が高さです。グラフをなぞると、地図の丸がその場所へ動きます。</p>' +
-      '<div class="chartbox" id="altChart">' + chartSVG(altSeries, "#7c5cd6", true, "m", 0) +
+      '<div class="chartbox" id="altChart">' + chartSVG(altSeries, "#6d4fc2", true, "m", 0) +
       '<div class="scrub" aria-live="polite">グラフをなぞってみてください</div></div></div></section>';
   }
 
@@ -1724,7 +1725,7 @@ function renderDetail(){
     }
     if(a.avgEffL || a.avgEffR){
       html += '<p class="cap" style="margin-top:12px">ペダリング効率は、踏んだ力のうち「進む向き」に使えた割合です。高いほど無駄が少ない踏み方です。</p>';
-      if(a.avgEffL) html += '<div class="effrow"><span class="elab">左</span><span class="ebar"><i style="width:' + Math.min(100, a.avgEffL) + '%;background:#2b8fd9"></i></span><span class="eval num">' + fmt1(a.avgEffL) + '%</span></div>';
+      if(a.avgEffL) html += '<div class="effrow"><span class="elab">左</span><span class="ebar"><i style="width:' + Math.min(100, a.avgEffL) + '%;background:#1f7ac0"></i></span><span class="eval num">' + fmt1(a.avgEffL) + '%</span></div>';
       if(a.avgEffR) html += '<div class="effrow"><span class="elab">右</span><span class="ebar"><i style="width:' + Math.min(100, a.avgEffR) + '%;background:#ff5a50"></i></span><span class="eval num">' + fmt1(a.avgEffR) + '%</span></div>';
     }
     if(a.forceL || a.forceR){
@@ -1738,7 +1739,7 @@ function renderDetail(){
       });
       html += '<p class="cap" style="margin-top:12px">力の向きです。円はペダルの回転（上が12時、前が3時）で、矢印が長く「進む向き」を向くほど効率のよい踏み方です。外向きの力は小さいため、見やすくするために拡大して描いています。</p>' +
         '<div class="force-wrap">' +
-        (a.forceL ? '<div class="force-side">' + forceSVG(a.forceL, maxMag, "#2b8fd9", "左") + '<div class="force-lab">左</div></div>' : "") +
+        (a.forceL ? '<div class="force-side">' + forceSVG(a.forceL, maxMag, "#1f7ac0", "左") + '<div class="force-lab">左</div></div>' : "") +
         (a.forceR ? '<div class="force-side">' + forceSVG(a.forceR, maxMag, "#ff5a50", "右") + '<div class="force-lab">右</div></div>' : "") +
         '</div>';
       if(!a.forceL && a.forceR) html += '<p class="cap">左の力は記録されていませんでした。</p>';
@@ -1749,11 +1750,11 @@ function renderDetail(){
 
   /* 推移グラフ */
   var metrics = [
-    { key: "speed", label: "速さ", unit: "km/h", color: "#f2a81d", dec: 1, conv: function(v){ return v * 3.6; } },
+    { key: "speed", label: "速さ", unit: "km/h", color: "#c47a05", dec: 1, conv: function(v){ return v * 3.6; } },
     { key: "power", label: "パワー", unit: "W", color: "#ff5a50", dec: 0, conv: null },
-    { key: "hr", label: "心拍", unit: "bpm", color: "#e5488c", dec: 0, conv: null },
-    { key: "cad", label: "ケイデンス", unit: "rpm", color: "#2b8fd9", dec: 0, conv: null },
-    { key: "eff", label: "ペダリング効率", unit: "%", color: "#2fbf71", dec: 0, conv: null }
+    { key: "hr", label: "心拍", unit: "bpm", color: "#c92a63", dec: 0, conv: null },
+    { key: "cad", label: "ケイデンス", unit: "rpm", color: "#1f7ac0", dec: 0, conv: null },
+    { key: "eff", label: "ペダリング効率", unit: "%", color: "#12806f", dec: 0, conv: null }
   ].filter(function(mt){
     if(mt.key === "eff") return !!(a.effLSeries || a.effRSeries || a.effAnySeries);
     return recs.some(function(x){ return isNum(x[mt.key]); });
@@ -1796,11 +1797,11 @@ function renderDetail(){
       maxZoom: 19
     }).addTo(detailMap);
     var line = L.polyline(latlngs, { color: "#0d6e69", weight: 5, opacity: .9 }).addTo(detailMap);
-    L.circleMarker(latlngs[0], { radius: 8, color: "#fff", weight: 2.5, fillColor: "#2fbf71", fillOpacity: 1 })
+    L.circleMarker(latlngs[0], { radius: 8, color: "#fff", weight: 2.5, fillColor: "#12806f", fillOpacity: 1 })
       .addTo(detailMap).bindTooltip("スタート");
     L.circleMarker(latlngs[latlngs.length - 1], { radius: 8, color: "#fff", weight: 2.5, fillColor: "#ff5a50", fillOpacity: 1 })
       .addTo(detailMap).bindTooltip("ゴール");
-    detailMarker = L.circleMarker(latlngs[0], { radius: 9, color: "#fff", weight: 3, fillColor: "#f2a81d", fillOpacity: 1 }).addTo(detailMap);
+    detailMarker = L.circleMarker(latlngs[0], { radius: 9, color: "#fff", weight: 3, fillColor: "#c47a05", fillOpacity: 1 }).addTo(detailMap);
     var userMovedMap = false;
     mapEl.addEventListener("touchstart", function(){ userMovedMap = true; }, { passive: true });
     mapEl.addEventListener("mousedown", function(){ userMovedMap = true; });

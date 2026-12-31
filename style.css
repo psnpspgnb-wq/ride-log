@@ -1,8 +1,8 @@
 
 :root{
-  --bg:#edf1f5; --card:#fbfcfd; --card2:#e7ecf1; --ink:#1c2733; --sub:#6b7a89;
-  --line:#e3e9ef; --teal:#0d6e69; --teal-d:#0a4f4b; --amber:#f2a81d; --coral:#ff5a50;
-  --sky:#2b8fd9; --violet:#7c5cd6; --shadow:0 14px 34px rgba(35,55,85,.09);
+  --bg:#edf1f5; --card:#fbfcfd; --card2:#e7ecf1; --ink:#1c2733; --sub:#5c6d7d;
+  --line:#e3e9ef; --teal:#0d6e69; --teal-d:#0a4f4b; --amber:#c47a05; --coral:#ff5a50; --coral-d:#d63a30;
+  --sky:#1f7ac0; --violet:#6d4fc2; --shadow:0 14px 34px rgba(35,55,85,.09);
   --btn:#0d6e69; --ok:#146c43; --err:#b3261e;
   --r-s:12px; --r-m:16px; --r-l:22px; --radius:24px;
 }
@@ -56,7 +56,7 @@ header.hero.compact .hero-stats{display:none}
 .wcell{display:flex;flex-direction:column;align-items:center;gap:1px}
 .wdow{font-size:10px;color:var(--sub);font-weight:700}
 .wnum{font-size:16px;font-weight:600;color:var(--ink)}
-.wcell.today .wdow,.wcell.today .wnum{color:var(--coral);font-weight:900}
+.wcell.today .wdow,.wcell.today .wnum{color:var(--coral-d);font-weight:900}
 .wdot{width:6px;height:6px;border-radius:50%;background:transparent}
 .wdot.rode{background:var(--coral)}
 @media(max-width:420px){.hero-big .val{font-size:52px}.hside .val{font-size:21px}}
@@ -64,7 +64,7 @@ header.hero.compact .hero-stats{display:none}
 /* 同期バー */
 .statusline{display:flex;align-items:center;gap:8px;margin:12px 2px 2px;font-size:13px;cursor:pointer;min-height:44px}
 .statusline .dot{width:9px;height:9px;border-radius:50%;background:var(--amber);flex:none}
-.statusline.ok .dot{background:#2fbf71}
+.statusline.ok .dot{background:#12806f}
 .statusline.err .dot{background:var(--coral)}
 .statusline .msg{flex:1;color:var(--sub);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .statusline button{background:none;border:0;color:var(--teal);font-weight:900;font-size:13px;padding:0 2px;min-height:44px;flex:none}
@@ -122,16 +122,16 @@ section{margin:22px 0}
 .ride .meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--sub);font-weight:500}
 .ride .meta b{color:var(--ink);font-weight:700}
 .ride .chev{color:var(--sub);font-size:20px;flex:none}
-.badge{display:inline-block;background:var(--amber);color:#4a3200;font-size:11px;font-weight:900;
+.badge{display:inline-block;background:var(--coral-d);color:#fff;font-size:11px;font-weight:900;
   border-radius:99px;padding:2px 9px;vertical-align:2px;margin-left:6px}
 
 /* 月別バー */
 .months{display:flex;align-items:flex-end;gap:8px;height:150px;padding-top:8px}
 .month{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
 .month .bar{width:100%;max-width:44px;border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,#2bb3a7,var(--teal));min-height:4px;position:relative}
-.month.now .bar{background:linear-gradient(180deg,#ffc440,var(--amber))}
+.month.now .bar{background:linear-gradient(180deg,#e8a33d,var(--amber))}
 .months.tss .bar{background:linear-gradient(180deg,#ff8a7a,#ff5a50)}
-.months.tss .month.now .bar{background:linear-gradient(180deg,#ffc440,var(--amber))}
+.months.tss .month.now .bar{background:linear-gradient(180deg,#e8a33d,var(--amber))}
 .month .km{font-size:11px;font-weight:900}
 .month .lab{font-size:11px;color:var(--sub);font-weight:700}
 
@@ -150,7 +150,7 @@ section{margin:22px 0}
 .cal-day .km{font-size:11px;font-weight:900;color:var(--teal)}
 .cal-day.today{outline:2px solid var(--amber);outline-offset:-2px}
 .cal-day.sel{background:var(--btn);color:#fff}
-.cal-day.sel .km{color:#ffe1a1}
+.cal-day.sel .km{color:#fff}
 .cal-day:disabled{opacity:.35}
 
 /* 詳細 */
