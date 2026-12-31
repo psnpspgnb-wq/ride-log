@@ -436,7 +436,7 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var APP_VERSION = "v37";
+var APP_VERSION = "v38";
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
 /* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
 function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
@@ -1058,7 +1058,7 @@ function renderHome(){
         '<div class="bar" style="height:' + Math.max(3, m.km / maxKm * 96) + 'px"></div>' +
         '<div class="lab">' + m.label + '</div></div>';
     }).join("") + '</div>' +
-    '<p class="cap" style="margin:12px 0 0;font-size:12px;color:var(--sub)">数字はその月の合計kmです。黄色が今月です。</p></div></section>';
+    '<p class="cap" style="margin:12px 0 0;font-size:12px;color:var(--sub)">数字はその月の合計kmです。珊瑚色が今月です。</p></div></section>';
   /* 週間のがんばり（TSS） */
   var weeks = [];
   var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -1080,7 +1080,7 @@ function renderHome(){
           '<div class="bar" style="height:' + Math.max(3, w.tss / maxTss * 96) + 'px"></div>' +
           '<div class="lab">' + w.label + '</div></div>';
       }).join("") + '</div>' +
-      '<p class="cap" style="margin:12px 0 0;font-size:12px;color:var(--sub)">数字はその週のがんばりの量（TSS）です。黄色が今週です。週に300を超えるとかなりきつい週です。</p></div></section>';
+      '<p class="cap" style="margin:12px 0 0;font-size:12px;color:var(--sub)">数字はその週のがんばりの量（TSS）です。珊瑚色が今週です。週に300を超えるとかなりきつい週です。</p></div></section>';
   }
   /* 全期間の合計は「まとめ」に一本化（ホームと数字が分かれないように） */
   var realsH = realRides();
