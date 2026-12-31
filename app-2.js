@@ -436,7 +436,7 @@
    ============================================================ */
 var DEFAULT_FOLDER = "1zMXGtwMczXQHEDDFfPDLF9MDdTkbZMDm"; /* Drive「ライドログ」フォルダ */
 var DEFAULT_CID = "645609696448-2bq9m7hnjrte3g9pe5m5c3cvjmcb6l3f.apps.googleusercontent.com"; /* SaさんのOAuthクライアントID（公開ID。生成元・リダイレクトURIはこのサイトに制限済みのため初期値として内蔵し、端末ごとの貼り付けを不要にする） */
-var APP_VERSION = "v33";
+var APP_VERSION = "v34";
 var state = { rides: [], view: "home", calCursor: null, calSel: null, detailId: null, chartMetric: "speed", token: null, loading: false, _ready: false, _ridesDirty: true, ridesShown: 30, _returnScroll: 0, _prevView: "home" };
 /* 集計の数え方を全画面で統一する: 1km未満はテスト記録として件数・合計から除く */
 function realRides(){ return state.rides.filter(function(r){ return (r.a.distance||0) >= 1000; }); }
@@ -945,7 +945,7 @@ function thumbSVG(recs){
 }
 function rideCardHTML(r, isLatest){
   var a = r.a;
-  return '<button type="button" class="ride" data-ride="' + esc(r.id) + '">' +
+  return '<button type="button" class="ride' + (isLatest ? ' latest' : '') + '" data-ride="' + esc(r.id) + '">' +
     '<span class="thumb">' + thumbSVG(r.parsed.records) + '</span>' +
     '<span class="body">' +
       '<span class="when">' + fmtWhen(a.startT) + (isLatest ? '<span class="badge">最新</span>' : '') + '</span>' +
@@ -990,23 +990,43 @@ function renderHero(){
   var monthKm = sumKm(thisMonth);
   var last = reals[0];
   var daysAgo = last ? Math.floor((now - new Date(last.a.startT).setHours(0,0,0,0)) / 86400000) : null;
+  /* 今週ストリップ（月曜始まり）。走った日は珊瑚の点、今日は珊瑚の数字 */
+  var monday = new Date(now); monday.setHours(0,0,0,0);
+  monday.setDate(monday.getDate() - ((now.getDay() + 6) % 7));
+  var rideDays = {};
+  reals.forEach(function(r){ var d = new Date(r.a.startT); rideDays[d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate()] = true; });
+  var weekCells = "";
+  for(var i = 0; i < 7; i++){
+    var wd = new Date(monday); wd.setDate(monday.getDate() + i);
+    var isToday = wd.getDate() === now.getDate() && wd.getMonth() === now.getMonth() && wd.getFullYear() === now.getFullYear();
+    var rode = !!rideDays[wd.getFullYear() + "-" + wd.getMonth() + "-" + wd.getDate()];
+    weekCells += '<span class="wcell' + (isToday ? ' today' : '') + '">' +
+      '<span class="wdow">' + DOW[wd.getDay()] + '</span>' +
+      '<span class="wnum num">' + wd.getDate() + '</span>' +
+      '<span class="wdot' + (rode ? ' rode' : '') + '" aria-hidden="true"></span></span>';
+  }
+  var weekStrip = '<div class="weekstrip" aria-label="今週の走行状況">' + weekCells + '</div>';
   if(!state._ready){
     $("heroStats").innerHTML =
-      '<div class="hstat"><div class="lab">今月の走行距離</div><div class="val num">—</div><div class="sub">読み込み中</div></div>' +
-      '<div class="hstat"><div class="lab">今年の合計</div><div class="val num">—</div><div class="sub">読み込み中</div></div>' +
-      '<div class="hstat"><div class="lab">前回のライド</div><div class="val num">—</div><div class="sub">読み込み中</div></div>';
+      '<div class="hero-main"><div class="hero-big"><span class="lab">今月の走行距離</span>' +
+      '<span class="val num">—</span><span class="sub">読み込み中</span></div>' +
+      '<div class="hero-side"><div class="hside"><span class="lab">今年の合計</span><span class="val num">—</span></div>' +
+      '<div class="hside"><span class="lab">前回のライド</span><span class="val num">—</span></div></div></div>' + weekStrip;
     return;
   }
   $("heroStats").innerHTML =
-    '<button type="button" class="hstat" id="heroMonth"><div class="lab">今月の走行距離</div>' +
-      '<div class="val num">' + fmt1(monthKm) + '<small> km</small></div>' +
-      '<div class="sub">' + thisMonth.length + '回のライド</div></button>' +
-    '<button type="button" class="hstat" id="heroYear"><div class="lab">今年の合計</div>' +
-      '<div class="val num">' + fmtInt(sumKm(yearRides)) + '<small> km</small></div>' +
-      '<div class="sub">' + yearRides.length + '回</div></button>' +
-    '<button type="button" class="hstat" id="heroLast"><div class="lab">前回のライド</div>' +
-      '<div class="val num">' + (last ? fmtKm(last.a.distance) : "—") + '<small> km</small></div>' +
-      '<div class="sub">' + (last ? (daysAgo === 0 ? "今日" : daysAgo + "日前") : "まだありません") + '</div></button>';
+    '<div class="hero-main">' +
+    '<button type="button" class="hero-big" id="heroMonth"><span class="lab">今月の走行距離</span>' +
+      '<span class="val num">' + fmt1(monthKm) + '<small> km</small></span>' +
+      '<span class="sub">' + thisMonth.length + '回のライド ›</span></button>' +
+    '<div class="hero-side">' +
+    '<button type="button" class="hside" id="heroYear"><span class="lab">今年の合計 ›</span>' +
+      '<span class="val num">' + fmtInt(sumKm(yearRides)) + '<small> km</small></span>' +
+      '<span class="sub">' + yearRides.length + '回</span></button>' +
+    '<button type="button" class="hside" id="heroLast"><span class="lab">前回のライド ›</span>' +
+      '<span class="val num">' + (last ? fmtKm(last.a.distance) : "—") + '<small> km</small></span>' +
+      '<span class="sub">' + (last ? (daysAgo === 0 ? "今日" : daysAgo + "日前") : "まだありません") + '</span></button>' +
+    '</div></div>' + weekStrip;
   $("heroMonth").addEventListener("click", function(){
     var n = new Date(); state.calCursor = { y: n.getFullYear(), m: n.getMonth() };
     showView("calendar"); window.scrollTo(0, 0);
